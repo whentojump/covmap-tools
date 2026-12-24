@@ -22,6 +22,15 @@ pop-up, and highlighting resumes once the code compiles. Click **Hide coverage
 mapping** or switch editors to stop live updates. CodeLens must be enabled in
 VS Code settings.
 
+Click **Select regions** beside the toggle to open the selector alongside the
+editor. Use **All regions**, the type checkboxes, or individual records to
+change highlights immediately. The lower list follows Clang's dump order and
+includes unsupported records such as `Expansion` as read-only text. Closing
+the tab keeps your selections. Editing the file closes the selector because its
+ranges are out of date. If no mapping is available, this starts live coverage.
+Type filters apply across live edits; individual records match by type and
+coordinates. Hiding live coverage resets the selection.
+
 Set **Covmap Tools: Clang Path** (`covmapTools.clangPath`) to the absolute path
 of a Clang executable that supports `-fcoverage-mcdc`. In a Remote - SSH
 window, set this in the remote settings and use a path on the remote host

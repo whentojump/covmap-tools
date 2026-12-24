@@ -1,6 +1,7 @@
 'use strict';
 
 const { spawn } = require('node:child_process');
+const { randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 const { devNull, tmpdir } = require('node:os');
 const path = require('node:path');
@@ -25,17 +26,29 @@ function coveragePosition(document, line, byteColumn) {
   }
 }
 
-function coverageRanges(document, dump) {
-  const ranges = { File: [], Decision: [], Branch: [], Gap: [] };
-  const region = /^\s*(?:(Decision|Branch|Gap),)?File\s+\d+,\s+(\d+):(\d+)\s+->\s+(\d+):(\d+)\s*=/gm;
-  for (const [, kind = 'File', startLine, startColumn, endLine, endColumn] of dump.matchAll(region)) {
+function coverageRecords(document, dump) {
+  const records = [];
+  const occurrences = new Map();
+  const region = /^\s*(?:(Decision|Branch|Gap),)?File\s+\d+,\s+(\d+):(\d+)\s+->\s+(\d+):(\d+)\s*=/;
+  for (const label of dump.replace(/\r?\n$/, '').split(/\r?\n/)) {
+    const match = region.exec(label);
+    if (!match) {
+      records.push({ label });
+      continue;
+    }
+    const [, kind = 'File', startLine, startColumn, endLine, endColumn] = match;
     const start = coveragePosition(document, Number(startLine), Number(startColumn));
     const end = coveragePosition(document, Number(endLine), Number(endColumn));
     if (start && end && start.isBefore(end)) {
-      ranges[kind].push(new vscode.Range(start, end));
+      const key = `${kind}:${startLine}:${startColumn}:${endLine}:${endColumn}`;
+      const occurrence = (occurrences.get(key) ?? 0) + 1;
+      occurrences.set(key, occurrence);
+      records.push({ kind, label, id: `${key}:${occurrence}`, range: new vscode.Range(start, end) });
+    } else {
+      records.push({ label });
     }
   }
-  return ranges;
+  return records;
 }
 
 function runClang(executable, args, cwd, output) {
@@ -101,6 +114,120 @@ function applyCoverage(editor, decorations, ranges = {}) {
   }
 }
 
+function isVisible(record, filter) {
+  return !filter.hiddenTypes.has(record.kind) && !filter.hiddenRecords.has(record.id);
+}
+
+function renderRecords(editor, decorations, records, filter) {
+  const ranges = {};
+  for (const record of records) {
+    if (record.range && isVisible(record, filter)) {
+      (ranges[record.kind] ??= []).push(record.range);
+    }
+  }
+  applyCoverage(editor, decorations, ranges);
+}
+
+function escapeHtml(text) {
+  return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+}
+
+function selectRegions(editor, decorations, run, latestRun) {
+  if (run.panel) {
+    run.panel.reveal(undefined, true);
+    return;
+  }
+  const panel = vscode.window.createWebviewPanel(
+    'covmapTools.regions', 'Select regions', { viewColumn: vscode.ViewColumn.Beside, preserveFocus: true },
+    { enableScripts: true, localResourceRoots: [], retainContextWhenHidden: true }
+  );
+  run.panel = panel;
+  const { records, filter } = run;
+  const types = Object.keys(decorations);
+  const selectable = records.filter(record => record.range);
+  const controls = [];
+  function checkbox(label, rows, available, update) {
+    const index = controls.push({ rows, available, update }) - 1;
+    const checked = rows.length > 0 && rows.every(record => isVisible(record, filter));
+    return `<label><input type="checkbox" data-index="${index}"${checked ? ' checked' : ''}><span>${escapeHtml(label)}</span></label>`;
+  }
+  function setType(kind, checked) {
+    if (checked) filter.hiddenTypes.delete(kind);
+    else filter.hiddenTypes.add(kind);
+    for (const record of selectable) {
+      if (record.kind === kind) filter.hiddenRecords.delete(record.id);
+    }
+  }
+  const all = checkbox('All regions', selectable, () => types.every(kind => !filter.hiddenTypes.has(kind)),
+    checked => types.forEach(kind => setType(kind, checked)));
+  const groups = types.map(kind => {
+    const name = kind === 'File' ? 'Code' : kind;
+    return checkbox(`All ${name} regions`, selectable.filter(record => record.kind === kind),
+      () => !filter.hiddenTypes.has(kind), checked => setType(kind, checked));
+  }).join('');
+  const rows = records.map(record => {
+    if (!record.range) return `<div><span>${escapeHtml(record.label)}</span></div>`;
+    return checkbox(record.label, [record], () => true, checked => {
+      if (checked) {
+        if (filter.hiddenTypes.delete(record.kind)) {
+          for (const sibling of selectable) {
+            if (sibling.kind === record.kind) filter.hiddenRecords.add(sibling.id);
+          }
+        }
+        filter.hiddenRecords.delete(record.id);
+      } else {
+        filter.hiddenRecords.add(record.id);
+      }
+    });
+  }).join('');
+  const nonce = randomUUID();
+  panel.webview.html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'">
+<style nonce="${nonce}">
+  label { display: block; }
+  .dump { white-space: pre-wrap; font-family: var(--vscode-editor-font-family), monospace; }
+  .dump > * { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); align-items: start; min-height: 1em; }
+  .dump > * > span { grid-column: 2; }
+  .dump input { justify-self: start; }
+</style></head>
+<body>
+${all}${groups}<hr><div class="dump">${rows}</div>
+<script nonce="${nonce}">
+  const vscode = acquireVsCodeApi();
+  const inputs = document.querySelectorAll('input[data-index]');
+  for (const input of inputs) input.addEventListener('change', () => {
+    vscode.postMessage({ type: 'toggle', index: Number(input.dataset.index), checked: input.checked });
+  });
+  window.addEventListener('message', ({ data }) => {
+    data.forEach((state, index) => {
+      inputs[index].checked = state.checked;
+      inputs[index].indeterminate = state.mixed;
+    });
+  });
+  vscode.postMessage({ type: 'ready' });
+</script></body></html>`;
+  const messages = panel.webview.onDidReceiveMessage(message => {
+    if (latestRun.get(editor) !== run || editor.document.version !== run.version) return;
+    if (message?.type === 'toggle' && Number.isInteger(message.index) && typeof message.checked === 'boolean') {
+      const control = controls[message.index];
+      if (!control) return;
+      control.update(message.checked);
+      renderRecords(editor, decorations, records, filter);
+    } else if (message?.type !== 'ready') {
+      return;
+    }
+    void panel.webview.postMessage(controls.map(({ rows, available }) => {
+      const visible = rows.filter(record => isVisible(record, filter)).length;
+      return { checked: rows.length ? visible === rows.length : available(), mixed: visible > 0 && visible < rows.length };
+    }));
+  });
+  panel.onDidDispose(() => {
+    messages.dispose();
+    run.panel = undefined;
+  });
+}
+
 function registerLegend(decorations) {
   const uri = vscode.Uri.parse('covmap-tools:/Coverage Legend.txt');
   const regions = [
@@ -141,7 +268,12 @@ async function dumpCoverageMapping(editor, output, decorations, latestRun, live 
 
   const file = document.uri.fsPath;
   const version = document.version;
-  const run = Symbol();
+  const previous = latestRun.get(editor);
+  previous?.panel?.dispose();
+  const run = {
+    version,
+    filter: previous?.filter ?? { hiddenTypes: new Set(), hiddenRecords: new Set() }
+  };
   latestRun.set(editor, run);
   applyCoverage(editor, decorations);
   output.appendLine(`\n--- Coverage mapping: ${file} ---`);
@@ -153,7 +285,8 @@ async function dumpCoverageMapping(editor, output, decorations, latestRun, live 
   try {
     const dump = await compileCoverage(file, live && document.isDirty ? document.getText() : undefined, output);
     if (isCurrent()) {
-      applyCoverage(editor, decorations, coverageRanges(document, dump));
+      run.records = coverageRecords(document, dump);
+      renderRecords(editor, decorations, run.records, run.filter);
       return true;
     }
   } catch (error) {
@@ -170,6 +303,7 @@ async function dumpCoverageMapping(editor, output, decorations, latestRun, live 
 
 function registerLiveCoverage(output, decorations, latestRun) {
   const command = 'covmapTools.toggleLiveCoverage';
+  const selectCommand = 'covmapTools.selectRegions';
   const codeLenses = new vscode.EventEmitter();
   let watch;
 
@@ -181,19 +315,21 @@ function registerLiveCoverage(output, decorations, latestRun) {
       }
       const line = document.lineCount - 1;
       const active = watch?.editor.document === document;
-      return [new vscode.CodeLens(
-        new vscode.Range(line, 0, line, 0),
-        {
+      const range = new vscode.Range(line, 0, line, 0);
+      return [
+        new vscode.CodeLens(range, {
           title: `${active ? 'Hide' : 'Show'} coverage mapping`,
           command
-        }
-      )];
+        }),
+        new vscode.CodeLens(range, { title: 'Select regions', command: selectCommand })
+      ];
     }
   };
 
   function stop() {
     if (watch) {
       clearTimeout(watch.timer);
+      latestRun.get(watch.editor)?.panel?.dispose();
       latestRun.delete(watch.editor);
       applyCoverage(watch.editor, decorations);
       watch = undefined;
@@ -204,12 +340,12 @@ function registerLiveCoverage(output, decorations, latestRun) {
   async function refresh(state) {
     if (state.running) {
       state.queued = true;
-      return;
+      return state.running;
     }
-    state.running = true;
     state.queued = false;
-    await dumpCoverageMapping(state.editor, output, decorations, latestRun, true);
-    state.running = false;
+    state.running = dumpCoverageMapping(state.editor, output, decorations, latestRun, true);
+    await state.running;
+    state.running = undefined;
     if (watch !== state) {
       return;
     }
@@ -222,9 +358,9 @@ function registerLiveCoverage(output, decorations, latestRun) {
     codeLenses,
     vscode.languages.registerCodeLensProvider({ language: 'c', scheme: 'file' }, provider),
     { dispose: () => clearTimeout(watch?.timer) },
-    vscode.window.onDidChangeActiveTextEditor(() => {
-      stop();
-      codeLenses.fire();
+    vscode.window.onDidChangeActiveTextEditor(editor => {
+      if (!editor && watch && latestRun.get(watch.editor)?.panel) return;
+      if (editor !== watch?.editor) stop();
     }),
     vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
       if (!contentChanges.length || watch?.editor.document !== document) {
@@ -234,6 +370,35 @@ function registerLiveCoverage(output, decorations, latestRun) {
       clearTimeout(state.timer);
       state.queued = false;
       state.timer = setTimeout(() => { void refresh(state); }, 500);
+    }),
+    vscode.commands.registerCommand(selectCommand, async () => {
+      const editor = vscode.window.activeTextEditor;
+      if (!isCEditor(editor)) {
+        vscode.window.showErrorMessage('Covmap Tools: Open a C file to select regions.');
+        return;
+      }
+      let run = latestRun.get(editor);
+      if (!run?.records || run.version !== editor.document.version) {
+        if (!watch) {
+          watch = { editor };
+          codeLenses.fire();
+        }
+        clearTimeout(watch.timer);
+        const state = watch;
+        if (state.running) await state.running;
+        if (watch !== state) return;
+        run = latestRun.get(editor);
+        if (!run || run.version !== editor.document.version || !run.records) {
+          await refresh(state);
+        }
+        if (vscode.window.activeTextEditor !== editor) return;
+        run = latestRun.get(editor);
+      }
+      if (!run?.records?.some(record => record.label) || run.version !== editor.document.version) {
+        vscode.window.showInformationMessage('Covmap Tools: No current regions. See the Covmap Tools output.');
+        return;
+      }
+      selectRegions(editor, decorations, run, latestRun);
     }),
     vscode.commands.registerCommand(command, () => {
       if (watch) {
@@ -283,6 +448,7 @@ function activate(context) {
       if (contentChanges.length) {
         for (const editor of vscode.window.visibleTextEditors) {
           if (editor.document === document && latestRun.has(editor)) {
+            latestRun.get(editor).panel?.dispose();
             applyCoverage(editor, decorations);
           }
         }

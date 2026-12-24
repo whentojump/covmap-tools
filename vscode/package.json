@@ -2,7 +2,7 @@
   "name": "covmap-tools",
   "displayName": "Covmap Tools",
   "description": "Inspect Clang coverage mappings for C files.",
-  "version": "0.0.9",
+  "version": "0.0.13",
   "publisher": "local",
   "engines": {
     "vscode": "^1.74.0"
@@ -44,6 +44,10 @@
       {
         "command": "covmapTools.toggleLiveCoverage",
         "title": "Covmap Tools: Toggle Live Coverage Mapping"
+      },
+      {
+        "command": "covmapTools.selectRegions",
+        "title": "Covmap Tools: Select Regions"
       }
     ]
   }
