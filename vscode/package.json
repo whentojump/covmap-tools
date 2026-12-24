@@ -1,0 +1,21 @@
+{
+  "name": "covmap-tools",
+  "displayName": "Covmap Tools",
+  "description": "VS Code extension scaffold for Covmap Tools.",
+  "version": "0.0.1",
+  "publisher": "local",
+  "engines": {
+    "vscode": "^1.74.0"
+  },
+  "categories": ["Other"],
+  "extensionKind": ["workspace"],
+  "main": "./extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "covmapTools.helloWorld",
+        "title": "Covmap Tools: Hello World"
+      }
+    ]
+  }
+}
