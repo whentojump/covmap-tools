@@ -169,20 +169,27 @@ async function dumpCoverageMapping(editor, output, decorations, latestRun, live 
 }
 
 function registerLiveCoverage(output, decorations, latestRun) {
-  const button = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left);
   const command = 'covmapTools.toggleLiveCoverage';
-  button.command = command;
+  const codeLenses = new vscode.EventEmitter();
   let watch;
 
-  function updateButton(status) {
-    button.text = watch ? 'Hide coverage mapping' : 'Show coverage mapping';
-    button.tooltip = watch ? status : 'Show live coverage mapping for this C file';
-    if (isCEditor(vscode.window.activeTextEditor)) {
-      button.show();
-    } else {
-      button.hide();
+  const provider = {
+    onDidChangeCodeLenses: codeLenses.event,
+    provideCodeLenses(document) {
+      if (document.languageId !== 'c' || document.uri.scheme !== 'file') {
+        return [];
+      }
+      const line = document.lineCount - 1;
+      const active = watch?.editor.document === document;
+      return [new vscode.CodeLens(
+        new vscode.Range(line, 0, line, 0),
+        {
+          title: `${active ? 'Hide' : 'Show'} coverage mapping`,
+          command
+        }
+      )];
     }
-  }
+  };
 
   function stop() {
     if (watch) {
@@ -191,7 +198,7 @@ function registerLiveCoverage(output, decorations, latestRun) {
       applyCoverage(watch.editor, decorations);
       watch = undefined;
     }
-    updateButton();
+    codeLenses.fire();
   }
 
   async function refresh(state) {
@@ -201,24 +208,24 @@ function registerLiveCoverage(output, decorations, latestRun) {
     }
     state.running = true;
     state.queued = false;
-    updateButton('Updating coverage mapping…');
-    const result = await dumpCoverageMapping(state.editor, output, decorations, latestRun, true);
+    await dumpCoverageMapping(state.editor, output, decorations, latestRun, true);
     state.running = false;
     if (watch !== state) {
       return;
     }
     if (state.queued) {
       void refresh(state);
-    } else if (result !== undefined) {
-      updateButton(result ? 'Live coverage mapping is on' : 'Coverage mapping unavailable. See the Covmap Tools output.');
     }
   }
 
-  updateButton();
   return [
-    button,
+    codeLenses,
+    vscode.languages.registerCodeLensProvider({ language: 'c', scheme: 'file' }, provider),
     { dispose: () => clearTimeout(watch?.timer) },
-    vscode.window.onDidChangeActiveTextEditor(stop),
+    vscode.window.onDidChangeActiveTextEditor(() => {
+      stop();
+      codeLenses.fire();
+    }),
     vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
       if (!contentChanges.length || watch?.editor.document !== document) {
         return;
@@ -226,7 +233,6 @@ function registerLiveCoverage(output, decorations, latestRun) {
       const state = watch;
       clearTimeout(state.timer);
       state.queued = false;
-      updateButton('Waiting for edits to pause…');
       state.timer = setTimeout(() => { void refresh(state); }, 500);
     }),
     vscode.commands.registerCommand(command, () => {
@@ -239,6 +245,7 @@ function registerLiveCoverage(output, decorations, latestRun) {
           return;
         }
         watch = { editor };
+        codeLenses.fire();
         return refresh(watch);
       }
     })
