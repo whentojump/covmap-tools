@@ -137,13 +137,22 @@ function activate(context) {
   const latestRun = new WeakMap();
   const createDecoration = options => vscode.window.createTextEditorDecorationType(options);
   const decorations = {
-    File: createDecoration({ backgroundColor: 'rgba(58, 143, 226, 0.24)' }),
-    Decision: createDecoration({
-      backgroundColor: 'rgba(166, 103, 226, 0.30)',
-      outline: '1px solid rgba(166, 103, 226, 0.85)'
+    File: createDecoration({
+      backgroundColor: '#48272E',
+      light: { backgroundColor: '#F6DCE1' }
     }),
-    Branch: createDecoration({ backgroundColor: 'rgba(45, 170, 105, 0.32)' }),
-    Gap: createDecoration({ backgroundColor: 'rgba(224, 159, 56, 0.32)' })
+    Decision: createDecoration({
+      backgroundColor: '#39294B',
+      light: { backgroundColor: '#EDE0F7' }
+    }),
+    Branch: createDecoration({
+      backgroundColor: '#1E3B2E',
+      light: { backgroundColor: '#D9F0E2' }
+    }),
+    Gap: createDecoration({
+      backgroundColor: '#463518',
+      light: { backgroundColor: '#F6E8CB' }
+    })
   };
   context.subscriptions.push(
     output,

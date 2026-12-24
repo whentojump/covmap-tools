@@ -4,9 +4,10 @@ Open a saved C file and run **Covmap Tools: Dump Coverage Mapping** from the
 Command Palette. The **Covmap Tools** Output channel displays Clang's raw
 coverage mapping and diagnostics. The command does not leave an object file.
 
-The command also highlights mapping ranges in the active editor: blue for
+The command also highlights mapping ranges in the active editor: rose for
 plain regions, purple for decisions, green for branches, and amber for gaps.
-Decisions have a purple outline so they are identifiable where ranges overlap.
+The backgrounds are opaque, with shades for light and dark themes.
+Overlapping highlights may obscure one another.
 Highlights clear when the file is edited. File IDs and counter expressions
 are ignored; the ranges are not runtime coverage results.
 
