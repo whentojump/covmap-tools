@@ -1,7 +1,8 @@
 'use strict';
 
 const { spawn } = require('node:child_process');
-const { devNull } = require('node:os');
+const fs = require('node:fs/promises');
+const { devNull, tmpdir } = require('node:os');
 const path = require('node:path');
 const vscode = require('vscode');
 
@@ -51,6 +52,49 @@ function runClang(executable, args, cwd, output) {
   });
 }
 
+async function compileCoverage(file, snapshot, output) {
+  const clangPath = vscode.workspace.getConfiguration('covmapTools').get('clangPath');
+  if (clangPath && !path.isAbsolute(clangPath)) {
+    throw new Error('covmapTools.clangPath must be an absolute path.');
+  }
+  const args = [
+    '-c', '-fprofile-instr-generate', '-fcoverage-mapping', '-fcoverage-mcdc',
+    '-Xclang', '-dump-coverage-mapping', '-o', devNull
+  ];
+  const dir = snapshot === undefined ? undefined : await fs.mkdtemp(path.join(tmpdir(), 'covmap-'));
+  try {
+    if (dir) {
+      // Keep the original filename and quoted-include lookup while compiling unsaved text.
+      const contents = path.join(dir, 'buffer.c');
+      const overlay = path.join(dir, 'overlay.json');
+      await fs.writeFile(contents, snapshot);
+      await fs.writeFile(overlay, JSON.stringify({
+        version: 0,
+        'use-external-names': false,
+        roots: [{ type: 'file', name: file, 'external-contents': contents }]
+      }));
+      args.push('-ivfsoverlay', overlay);
+    }
+    args.push(file);
+    // Pass the filename as an argument, not as interpolated shell code.
+    const bashArgs = ['-ic', 'command -v clang >/dev/null || exit 127; exec clang "$@"', 'covmap-tools', ...args];
+    const { code, signal, dump } = await runClang(clangPath || 'bash', clangPath ? args : bashArgs, path.dirname(file), output);
+    if (!clangPath && code === 127) {
+      throw new Error('Could not run clang from the Bash PATH. Set covmapTools.clangPath to a Clang executable.');
+    }
+    if (code !== 0) {
+      throw new Error(`Clang ${signal ? `was terminated by ${signal}` : `exited with code ${code}`}. See the Covmap Tools output.`);
+    }
+    return dump;
+  } finally {
+    if (dir) {
+      await fs.rm(path.join(dir, 'buffer.c'), { force: true });
+      await fs.rm(path.join(dir, 'overlay.json'), { force: true });
+      await fs.rmdir(dir);
+    }
+  }
+}
+
 function applyCoverage(editor, decorations, ranges = {}) {
   for (const [kind, decoration] of Object.entries(decorations)) {
     editor.setDecorations(decoration, ranges[kind] ?? []);
@@ -80,21 +124,18 @@ function registerLegend(decorations) {
   ];
 }
 
-async function dumpCoverageMapping(output, decorations, latestRun) {
-  const editor = vscode.window.activeTextEditor;
-  const document = editor?.document;
-  if (!document || document.languageId !== 'c' || document.uri.scheme !== 'file') {
+function isCEditor(editor) {
+  return editor?.document.languageId === 'c' && editor.document.uri.scheme === 'file';
+}
+
+async function dumpCoverageMapping(editor, output, decorations, latestRun, live = false) {
+  if (!isCEditor(editor)) {
     vscode.window.showErrorMessage('Covmap Tools: Open a C file to dump its coverage mapping.');
     return;
   }
-  if (document.isDirty) {
+  const { document } = editor;
+  if (!live && document.isDirty) {
     vscode.window.showErrorMessage('Covmap Tools: Save the C file before dumping its coverage mapping.');
-    return;
-  }
-
-  const clangPath = vscode.workspace.getConfiguration('covmapTools').get('clangPath');
-  if (clangPath && !path.isAbsolute(clangPath)) {
-    vscode.window.showErrorMessage('Covmap Tools: covmapTools.clangPath must be an absolute path.');
     return;
   }
 
@@ -103,33 +144,105 @@ async function dumpCoverageMapping(output, decorations, latestRun) {
   const run = Symbol();
   latestRun.set(editor, run);
   applyCoverage(editor, decorations);
-  const args = [
-    '-c', '-fprofile-instr-generate', '-fcoverage-mapping', '-fcoverage-mcdc',
-    '-Xclang', '-dump-coverage-mapping', '-o', devNull, file
-  ];
-  // Pass the filename as an argument, not as interpolated shell code.
-  const bashArgs = ['-ic', 'command -v clang >/dev/null || exit 127; exec clang "$@"', 'covmap-tools', ...args];
   output.appendLine(`\n--- Coverage mapping: ${file} ---`);
-  output.show(true);
+  if (!live) {
+    output.show(true);
+  }
+  const isCurrent = () => latestRun.get(editor) === run && document.version === version && !document.isClosed;
 
   try {
-    const { code, signal, dump } = await runClang(clangPath || 'bash', clangPath ? args : bashArgs, path.dirname(file), output);
-    if (!clangPath && code === 127) {
-      throw new Error('Could not run clang from the Bash PATH. Set covmapTools.clangPath to a Clang executable.');
-    }
-    if (code !== 0) {
-      throw new Error(`Clang ${signal ? `was terminated by ${signal}` : `exited with code ${code}`}. See the Covmap Tools output.`);
-    }
-    if (latestRun.get(editor) === run && document.version === version && !document.isClosed) {
+    const dump = await compileCoverage(file, live && document.isDirty ? document.getText() : undefined, output);
+    if (isCurrent()) {
       applyCoverage(editor, decorations, coverageRanges(document, dump));
+      return true;
     }
   } catch (error) {
-    const message = error.code === 'ENOENT' && clangPath
-      ? `Clang executable not found: ${clangPath}.`
-      : `Could not dump coverage mapping: ${error.message}`;
+    const message = `Could not dump coverage mapping: ${error.message}`;
     output.appendLine(`\n${message}`);
-    vscode.window.showErrorMessage(`Covmap Tools: ${message}`);
+    if (!live) {
+      vscode.window.showErrorMessage(`Covmap Tools: ${message}`);
+    }
+    if (isCurrent()) {
+      return false;
+    }
   }
+}
+
+function registerLiveCoverage(output, decorations, latestRun) {
+  const button = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left);
+  const command = 'covmapTools.toggleLiveCoverage';
+  button.command = command;
+  let watch;
+
+  function updateButton(status) {
+    button.text = watch ? 'Hide coverage mapping' : 'Show coverage mapping';
+    button.tooltip = watch ? status : 'Show live coverage mapping for this C file';
+    if (isCEditor(vscode.window.activeTextEditor)) {
+      button.show();
+    } else {
+      button.hide();
+    }
+  }
+
+  function stop() {
+    if (watch) {
+      clearTimeout(watch.timer);
+      latestRun.delete(watch.editor);
+      applyCoverage(watch.editor, decorations);
+      watch = undefined;
+    }
+    updateButton();
+  }
+
+  async function refresh(state) {
+    if (state.running) {
+      state.queued = true;
+      return;
+    }
+    state.running = true;
+    state.queued = false;
+    updateButton('Updating coverage mapping…');
+    const result = await dumpCoverageMapping(state.editor, output, decorations, latestRun, true);
+    state.running = false;
+    if (watch !== state) {
+      return;
+    }
+    if (state.queued) {
+      void refresh(state);
+    } else if (result !== undefined) {
+      updateButton(result ? 'Live coverage mapping is on' : 'Coverage mapping unavailable. See the Covmap Tools output.');
+    }
+  }
+
+  updateButton();
+  return [
+    button,
+    { dispose: () => clearTimeout(watch?.timer) },
+    vscode.window.onDidChangeActiveTextEditor(stop),
+    vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
+      if (!contentChanges.length || watch?.editor.document !== document) {
+        return;
+      }
+      const state = watch;
+      clearTimeout(state.timer);
+      state.queued = false;
+      updateButton('Waiting for edits to pause…');
+      state.timer = setTimeout(() => { void refresh(state); }, 500);
+    }),
+    vscode.commands.registerCommand(command, () => {
+      if (watch) {
+        stop();
+      } else {
+        const editor = vscode.window.activeTextEditor;
+        if (!isCEditor(editor)) {
+          vscode.window.showErrorMessage('Covmap Tools: Open a C file to show live coverage mapping.');
+          return;
+        }
+        watch = { editor };
+        return refresh(watch);
+      }
+    })
+  ];
 }
 
 function activate(context) {
@@ -158,6 +271,7 @@ function activate(context) {
     output,
     ...Object.values(decorations),
     ...registerLegend(decorations),
+    ...registerLiveCoverage(output, decorations, latestRun),
     vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
       if (contentChanges.length) {
         for (const editor of vscode.window.visibleTextEditors) {
@@ -171,7 +285,7 @@ function activate(context) {
       vscode.window.showInformationMessage('Covmap Tools is running.')
     ),
     vscode.commands.registerCommand('covmapTools.dumpCoverageMapping', () =>
-      dumpCoverageMapping(output, decorations, latestRun)
+      dumpCoverageMapping(vscode.window.activeTextEditor, output, decorations, latestRun)
     )
   );
 }

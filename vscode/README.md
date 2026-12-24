@@ -14,6 +14,13 @@ are ignored; the ranges are not runtime coverage results.
 Run **Covmap Tools: Show Legend** to open a read-only editor with an example of
 each highlight. No file is created on disk.
 
+For live updates, click **Show coverage mapping** in the status bar of a C
+editor. The extension compiles the current buffer, including unsaved edits,
+after 500 ms without typing. Edits clear the previous highlights. If Clang
+cannot compile the buffer, diagnostics go to the Output channel without a
+pop-up, and highlighting resumes once the code compiles. Click **Hide coverage
+mapping** or switch editors to stop live updates.
+
 Set **Covmap Tools: Clang Path** (`covmapTools.clangPath`) to the absolute path
 of a Clang executable that supports `-fcoverage-mcdc`. In a Remote - SSH
 window, set this in the remote settings and use a path on the remote host
