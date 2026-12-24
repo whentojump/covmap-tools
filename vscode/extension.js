@@ -57,6 +57,29 @@ function applyCoverage(editor, decorations, ranges = {}) {
   }
 }
 
+function registerLegend(decorations) {
+  const uri = vscode.Uri.parse('covmap-tools:/Coverage Legend.txt');
+  const regions = [
+    ['File', '<Code region>'],
+    ['Gap', '<Gap region>'],
+    ['Branch', '<Branch region>'],
+    ['Decision', '<Decision region>']
+  ];
+  return [
+    vscode.workspace.registerTextDocumentContentProvider(uri.scheme, {
+      provideTextDocumentContent: () => regions.map(([, label]) => label).join('\n\n')
+    }),
+    vscode.commands.registerCommand('covmapTools.showLegend', async () => {
+      const document = await vscode.workspace.openTextDocument(uri);
+      const editor = await vscode.window.showTextDocument(document);
+      const ranges = Object.fromEntries(
+        regions.map(([kind], index) => [kind, [document.lineAt(index * 2).range]])
+      );
+      applyCoverage(editor, decorations, ranges);
+    })
+  ];
+}
+
 async function dumpCoverageMapping(output, decorations, latestRun) {
   const editor = vscode.window.activeTextEditor;
   const document = editor?.document;
@@ -125,6 +148,7 @@ function activate(context) {
   context.subscriptions.push(
     output,
     ...Object.values(decorations),
+    ...registerLegend(decorations),
     vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
       if (contentChanges.length) {
         for (const editor of vscode.window.visibleTextEditors) {

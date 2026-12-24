@@ -10,6 +10,9 @@ Decisions have a purple outline so they are identifiable where ranges overlap.
 Highlights clear when the file is edited. File IDs and counter expressions
 are ignored; the ranges are not runtime coverage results.
 
+Run **Covmap Tools: Show Legend** to open a read-only editor with an example of
+each highlight. No file is created on disk.
+
 Set **Covmap Tools: Clang Path** (`covmapTools.clangPath`) to the absolute path
 of a Clang executable that supports `-fcoverage-mcdc`. In a Remote - SSH
 window, set this in the remote settings and use a path on the remote host
