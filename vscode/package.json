@@ -1,20 +1,40 @@
 {
   "name": "covmap-tools",
   "displayName": "Covmap Tools",
-  "description": "VS Code extension scaffold for Covmap Tools.",
-  "version": "0.0.1",
+  "description": "Inspect Clang coverage mappings for C files.",
+  "version": "0.0.3",
   "publisher": "local",
   "engines": {
     "vscode": "^1.74.0"
   },
   "categories": ["Other"],
   "extensionKind": ["workspace"],
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": false
+    }
+  },
   "main": "./extension.js",
   "contributes": {
+    "configuration": {
+      "title": "Covmap Tools",
+      "properties": {
+        "covmapTools.clangPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine",
+          "description": "Absolute path to the Clang executable on the extension host. If empty, use clang from an interactive Bash shell's PATH (including ~/.bashrc)."
+        }
+      }
+    },
     "commands": [
       {
         "command": "covmapTools.helloWorld",
         "title": "Covmap Tools: Hello World"
+      },
+      {
+        "command": "covmapTools.dumpCoverageMapping",
+        "title": "Covmap Tools: Dump Coverage Mapping"
       }
     ]
   }

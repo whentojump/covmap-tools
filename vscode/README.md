@@ -1,8 +1,17 @@
 # Covmap Tools for VS Code
 
-This is an extension scaffold with no coverage features yet. Run
-**Covmap Tools: Hello World** from the Command Palette to confirm that the
-extension loads.
+Open a saved C file and run **Covmap Tools: Dump Coverage Mapping** from the
+Command Palette. The **Covmap Tools** Output channel displays Clang's raw
+coverage mapping and diagnostics. The command does not leave an object file.
+
+Set **Covmap Tools: Clang Path** (`covmapTools.clangPath`) to the absolute path
+of a Clang executable that supports `-fcoverage-mcdc`. In a Remote - SSH
+window, set this in the remote settings and use a path on the remote host
+(for example, `/usr/bin/clang-23` on `dspsb-220-1.1`). If this setting is empty,
+the extension looks for `clang` on `PATH` in a fresh interactive Bash shell.
+This picks up `PATH` changes in `~/.bashrc` on the extension host, but not
+changes made manually in an already-open terminal. The command reports an
+error if it cannot run `clang`.
 
 To run from source, open this `vscode` directory in your Remote - SSH window and
 press **F5** to launch **Run Covmap Tools**. Run the command in the Extension
