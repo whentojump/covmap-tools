@@ -5,6 +5,7 @@ const { randomUUID } = require('node:crypto');
 const fs = require('node:fs/promises');
 const { devNull, tmpdir } = require('node:os');
 const path = require('node:path');
+const { stripVTControlCharacters } = require('node:util');
 const vscode = require('vscode');
 const { getCoverageCommand } = require('./compilationDatabase');
 
@@ -76,13 +77,17 @@ function runClang(executable, args, cwd, output) {
   return new Promise((resolve, reject) => {
     const child = spawn(executable, args, { cwd, stdio: ['ignore', 'pipe', 'pipe'] });
     const stdout = [];
+    const stderr = [];
     child.stdout.setEncoding('utf8').on('data', chunk => {
       stdout.push(chunk);
       output.append(chunk);
     });
-    child.stderr.setEncoding('utf8').on('data', chunk => output.append(chunk));
+    child.stderr.setEncoding('utf8').on('data', chunk => {
+      stderr.push(chunk);
+      output.append(chunk);
+    });
     child.once('error', reject);
-    child.once('close', (code, signal) => resolve({ code, signal, dump: stdout.join('') }));
+    child.once('close', (code, signal) => resolve({ code, signal, dump: stdout.join(''), diagnostics: stderr.join('') }));
   });
 }
 
@@ -111,8 +116,17 @@ async function compileCoverage(file, snapshot, output) {
     }
     const { cwd, args } = await getCoverageCommand(file, coverageFlags, output);
     // Pass the filename as an argument, not as interpolated shell code.
-    const bashArgs = ['-ic', 'command -v clang >/dev/null || exit 127; exec clang "$@"', 'covmap-tools', ...args];
-    const { code, signal, dump } = await runClang(clangPath || 'bash', clangPath ? args : bashArgs, cwd, output);
+    const run = flags => runClang(clangPath || 'bash', clangPath ? flags :
+      ['-ic', 'command -v clang >/dev/null || exit 127; exec clang "$@"', 'covmap-tools', ...flags], cwd, output);
+    let result = await run(args);
+    const unsupportedMcdc = /^(?:[^:\n]+: )?error: (?:unknown|unsupported) (?:argument|option)[: ]+'-fcoverage-mcdc'(?=\s|$)/m;
+    if (result.code === 1 && unsupportedMcdc.test(stripVTControlCharacters(result.diagnostics))) {
+      output.appendLine('Clang rejected -fcoverage-mcdc; retrying once without MC/DC coverage.');
+      const retryArgs = args.slice();
+      retryArgs.splice(retryArgs.lastIndexOf('-fcoverage-mcdc'), 1);
+      result = await run(retryArgs);
+    }
+    const { code, signal, dump } = result;
     if (!clangPath && code === 127) {
       throw new Error('Could not run clang from the Bash PATH. Set covmapTools.clangPath to a Clang executable.');
     }

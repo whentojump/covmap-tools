@@ -54,7 +54,9 @@ before resetting the colors and making all types visible in newly opened C
 files.
 
 Set **Covmap Tools: Clang Path** (`covmapTools.clangPath`) to the absolute path
-of a Clang executable that supports `-fcoverage-mcdc`. In a Remote - SSH
+of a Clang executable. If Clang rejects `-fcoverage-mcdc` as unsupported, the
+extension retries once without it; the resulting dump has no MC/DC Decision
+records. In a Remote - SSH
 window, set this in the remote settings and use a path on the remote host
 (for example, `/usr/bin/clang-23` on `dspsb-220-1.1`). If this setting is empty,
 the extension looks for `clang` on `PATH` in a fresh interactive Bash shell.
