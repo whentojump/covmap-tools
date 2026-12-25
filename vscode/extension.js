@@ -30,7 +30,7 @@ function coveragePosition(document, line, byteColumn) {
 function coverageRecords(document, dump) {
   const records = [];
   const occurrences = new Map();
-  const region = /^\s*(?:(Decision|Branch|Gap),)?File\s+\d+,\s+(\d+):(\d+)\s+->\s+(\d+):(\d+)\s*=/;
+  const region = /^\s*(?:(Decision|Branch|Gap|Skipped|Expansion),)?File\s+\d+,\s+(\d+):(\d+)\s+->\s+(\d+):(\d+)\s*=/;
   for (const label of dump.replace(/\r?\n$/, '').split(/\r?\n/)) {
     const match = region.exec(label);
     if (!match) {
@@ -235,7 +235,9 @@ function registerLegend(decorations) {
     ['File', '<Code region>'],
     ['Gap', '<Gap region>'],
     ['Branch', '<Branch region>'],
-    ['Decision', '<Decision region>']
+    ['Decision', '<Decision region>'],
+    ['Skipped', '<Skipped region>'],
+    ['Expansion', '<Expansion region>']
   ];
   return [
     vscode.workspace.registerTextDocumentContentProvider(uri.scheme, {
@@ -443,6 +445,14 @@ function activate(context) {
     Gap: createDecoration({
       backgroundColor: '#463518',
       light: { backgroundColor: '#F6E8CB' }
+    }),
+    Skipped: createDecoration({
+      backgroundColor: '#404040',
+      light: { backgroundColor: '#E7E7E7' }
+    }),
+    Expansion: createDecoration({
+      backgroundColor: '#143743',
+      light: { backgroundColor: '#CFEFF4' }
     })
   };
   context.subscriptions.push(

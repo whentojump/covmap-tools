@@ -5,11 +5,13 @@ Command Palette. The **Covmap Tools** Output channel displays Clang's raw
 coverage mapping and diagnostics. The command does not leave an object file.
 
 The command also highlights mapping ranges in the active editor: rose for
-plain regions, purple for decisions, green for branches, and amber for gaps.
+plain regions, purple for decisions, green for branches, amber for gaps, gray
+for skipped regions, and cyan for expansion sites.
 The backgrounds are opaque, with shades for light and dark themes.
 Overlapping highlights may obscure one another.
 Highlights clear when the file is edited. File IDs and counter expressions
-are ignored; the ranges are not runtime coverage results.
+are ignored; the ranges are not runtime coverage results. An expansion
+highlight marks the invocation, not the expanded contents.
 
 Run **Covmap Tools: Show Legend** to open a read-only editor with an example of
 each highlight. No file is created on disk.
@@ -23,9 +25,9 @@ mapping** or switch editors to stop live updates. You can also run **Covmap
 Tools: Toggle Live Coverage Mapping** from the Command Palette.
 
 Click **Covmap Tools: Select Regions** beside the toggle to open the selector
-alongside the editor. Use **All regions**, the type checkboxes, or individual records to
-change highlights immediately. The lower list follows Clang's dump order and
-includes unsupported records such as `Expansion` as read-only text. Closing
+alongside the editor. Use **All regions**, the type checkboxes, or individual
+records to change highlights immediately. The lower list follows Clang's dump
+order; function names and lines without a highlight are read-only. Closing
 the tab keeps your selections. Editing the file closes the selector because its
 ranges are out of date. If no mapping is available, this starts live coverage.
 Type filters apply across live edits; individual records match by type and
