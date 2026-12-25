@@ -16,14 +16,16 @@ are ignored; the ranges are not runtime coverage results. An expansion
 highlight marks the invocation, not the expanded contents.
 
 Run **Covmap Tools: Show Legend** to open a read-only editor with an example of
-each highlight. No file is created on disk.
+each highlight. The colors are restored when you return to the legend tab.
+No file is created on disk.
 
 For live updates, click the **Show coverage mapping** (eye) icon in the upper
 right of a C editor. The extension compiles the current buffer, including
 unsaved edits, after 500 ms without typing. Edits clear the previous highlights. If Clang
 cannot compile the buffer, diagnostics go to the Output channel without a
-pop-up, and highlighting resumes once the code compiles. Click **Hide coverage
-mapping** or switch editors to stop live updates. You can also run **Covmap
+pop-up, and highlighting resumes once the code compiles. Live coverage is
+per file and stays on when you switch tabs. Click **Hide coverage mapping**
+or close the file to stop live updates. You can also run **Covmap
 Tools: Toggle Live Coverage Mapping** from the Command Palette.
 
 Click **Covmap Tools: Select Regions** beside the toggle to open the selector
