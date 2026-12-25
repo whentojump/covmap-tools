@@ -8,9 +8,10 @@ The default highlights are gray for plain regions, purple for decisions,
 green for branches, amber for gaps, rose for skipped regions, and cyan for
 expansion sites.
 The backgrounds are opaque, with shades for light and dark themes.
-Where ranges overlap, the topmost visible type wins. From bottom to top:
-Code, Decision, Branch, Gap, Skipped, Expansion. Hiding a region reveals any
-lower-priority highlight underneath.
+Where ranges overlap, the highest-priority visible type wins. **Select Regions**
+and **Configure** list types from highest to lowest priority: Expansion, Branch,
+Decision, Skipped, Gap, Code. Hiding a region reveals any lower-priority highlight
+underneath.
 Highlights clear when the file is edited. File IDs and counter expressions
 are ignored; the ranges are not runtime coverage results. An expansion
 highlight marks the invocation, not the expanded contents.

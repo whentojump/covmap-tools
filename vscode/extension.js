@@ -17,6 +17,7 @@ const defaultColors = {
   Expansion: { dark: '#214C5C', light: '#CFEFF4' }
 };
 const legendOrder = ['File', 'Gap', 'Branch', 'Decision', 'Skipped', 'Expansion'];
+const layerOrder = ['Expansion', 'Branch', 'Decision', 'Skipped', 'Gap', 'File'];
 const preferencesKey = 'regionPreferences';
 
 function regionName(kind) {
@@ -139,11 +140,10 @@ function isVisible(record, filter) {
 }
 
 function renderRecords(document, decorations, records, filter) {
-  const kinds = Object.keys(decorations);
   const boundaries = [];
   for (const record of records) {
     if (record.range && isVisible(record, filter)) {
-      const kind = kinds.indexOf(record.kind);
+      const kind = layerOrder.indexOf(record.kind);
       boundaries.push(
         { offset: document.offsetAt(record.range.start), kind, delta: 1 },
         { offset: document.offsetAt(record.range.end), kind, delta: -1 }
@@ -152,14 +152,13 @@ function renderRecords(document, decorations, records, filter) {
   }
   boundaries.sort((a, b) => a.offset - b.offset);
 
-  // Paint only the highest-priority visible type for each span. Later types win.
-  const active = kinds.map(() => 0);
+  // Paint only the highest-priority visible type for each span.
+  const active = layerOrder.map(() => 0);
   const spans = [];
   let previous = 0;
   for (const { offset, kind, delta } of boundaries) {
     if (offset > previous) {
-      let top = active.length - 1;
-      while (top >= 0 && active[top] === 0) top--;
+      const top = active.findIndex(count => count > 0);
       if (top !== -1) {
         const last = spans[spans.length - 1];
         if (last?.kind === top && last.end === previous) {
@@ -175,7 +174,7 @@ function renderRecords(document, decorations, records, filter) {
 
   const ranges = {};
   for (const { kind, start, end } of spans) {
-    (ranges[kinds[kind]] ??= []).push(new vscode.Range(document.positionAt(start), document.positionAt(end)));
+    (ranges[layerOrder[kind]] ??= []).push(new vscode.Range(document.positionAt(start), document.positionAt(end)));
   }
   for (const editor of vscode.window.visibleTextEditors) {
     if (editor.document === document) applyCoverage(editor, decorations, ranges);
@@ -197,7 +196,6 @@ function selectRegions(document, decorations, run, latestRun) {
   );
   run.panel = panel;
   const { records, filter } = run;
-  const types = Object.keys(decorations);
   const selectable = records.filter(record => record.range);
   const controls = [];
   function checkbox(label, rows, available, update) {
@@ -212,9 +210,9 @@ function selectRegions(document, decorations, run, latestRun) {
       if (record.kind === kind) filter.hiddenRecords.delete(record.id);
     }
   }
-  const all = checkbox('All regions', selectable, () => types.every(kind => !filter.hiddenTypes.has(kind)),
-    checked => types.forEach(kind => setType(kind, checked)));
-  const groups = types.map(kind => {
+  const all = checkbox('All regions', selectable, () => layerOrder.every(kind => !filter.hiddenTypes.has(kind)),
+    checked => layerOrder.forEach(kind => setType(kind, checked)));
+  const groups = layerOrder.map(kind => {
     return checkbox(`All ${regionName(kind)} regions`, selectable.filter(record => record.kind === kind),
       () => !filter.hiddenTypes.has(kind), checked => setType(kind, checked));
   }).join('');
@@ -311,7 +309,8 @@ function registerRegionConfiguration(storage, preferences, repaintColors) {
       }
       panel = vscode.window.createWebviewPanel('covmapTools.configure', 'Configure Coverage Mapping',
         vscode.ViewColumn.Beside, { enableScripts: true, localResourceRoots: [] });
-      const rows = Object.entries(preferences).map(([kind, { visible, light, dark }]) => {
+      const rows = layerOrder.map(kind => {
+        const { visible, light, dark } = preferences[kind];
         const name = regionName(kind);
         return `<tr data-kind="${kind}"><th scope="row">${name}</th>
           <td><input type="checkbox" data-setting="visible" aria-label="Show ${name} by default"${visible ? ' checked' : ''}></td>
