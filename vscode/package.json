@@ -2,7 +2,7 @@
   "name": "covmap-tools",
   "displayName": "Covmap Tools",
   "description": "Inspect Clang coverage mappings for C files.",
-  "version": "0.0.19",
+  "version": "0.0.24",
   "publisher": "local",
   "engines": {
     "vscode": "^1.74.0"
@@ -33,6 +33,11 @@
           "command": "covmapTools.selectRegions",
           "when": "resourceLangId == c && resourceScheme =~ /^(file|vscode-remote)$/",
           "group": "navigation@21"
+        },
+        {
+          "command": "covmapTools.configure",
+          "when": "resourceLangId == c && resourceScheme =~ /^(file|vscode-remote)$/",
+          "group": "navigation@22"
         }
       ],
       "commandPalette": [
@@ -82,6 +87,11 @@
         "command": "covmapTools.selectRegions",
         "title": "Covmap Tools: Select Regions",
         "icon": "$(list-selection)"
+      },
+      {
+        "command": "covmapTools.configure",
+        "title": "Covmap Tools: Configure",
+        "icon": "$(gear)"
       }
     ]
   }

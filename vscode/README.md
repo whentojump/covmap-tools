@@ -4,9 +4,9 @@ Open a saved C file and run **Covmap Tools: Dump Coverage Mapping** from the
 Command Palette. The **Covmap Tools** Output channel displays Clang's raw
 coverage mapping and diagnostics. The command does not leave an object file.
 
-The command also highlights mapping ranges in the active editor: rose for
-plain regions, purple for decisions, green for branches, amber for gaps, gray
-for skipped regions, and cyan for expansion sites.
+The default highlights are gray for plain regions, purple for decisions,
+green for branches, amber for gaps, rose for skipped regions, and cyan for
+expansion sites.
 The backgrounds are opaque, with shades for light and dark themes.
 Where ranges overlap, the topmost visible type wins. From bottom to top:
 Code, Decision, Branch, Gap, Skipped, Expansion. Hiding a region reveals any
@@ -36,6 +36,15 @@ the tab keeps your selections. Editing the file closes the selector because its
 ranges are out of date. If no mapping is available, this starts live coverage.
 Type filters apply across live edits; individual records match by type and
 coordinates. Hiding live coverage resets the selection.
+
+Click the **Configure** gear beside **Select Regions** to set which types
+show by default in newly opened C files and to pick each type's background
+color for light and dark themes. Visibility changes leave already open files
+alone. Color changes update current highlights and the legend immediately.
+Preferences are saved automatically in the active VS Code profile's extension
+storage, not in `settings.json`. **Restore defaults** asks for confirmation
+before resetting the colors and making all types visible in newly opened C
+files.
 
 Set **Covmap Tools: Clang Path** (`covmapTools.clangPath`) to the absolute path
 of a Clang executable that supports `-fcoverage-mcdc`. In a Remote - SSH

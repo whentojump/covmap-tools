@@ -8,6 +8,25 @@ const path = require('node:path');
 const vscode = require('vscode');
 const { getCoverageCommand } = require('./compilationDatabase');
 
+const defaultColors = {
+  File: { dark: '#333333', light: '#EFEFEF' },
+  Decision: { dark: '#513B69', light: '#EDE0F7' },
+  Branch: { dark: '#2B523F', light: '#D9F0E2' },
+  Gap: { dark: '#382D1A', light: '#F9EFD9' },
+  Skipped: { dark: '#39242A', light: '#F9E7EB' },
+  Expansion: { dark: '#214C5C', light: '#CFEFF4' }
+};
+const legendOrder = ['File', 'Gap', 'Branch', 'Decision', 'Skipped', 'Expansion'];
+const preferencesKey = 'regionPreferences';
+
+function regionName(kind) {
+  return kind === 'File' ? 'Code' : kind;
+}
+
+function isColor(value) {
+  return typeof value === 'string' && /^#[0-9a-f]{6}$/i.test(value);
+}
+
 function coveragePosition(document, line, byteColumn) {
   if (line < 1 || line > document.lineCount || byteColumn < 1) {
     return;
@@ -196,8 +215,7 @@ function selectRegions(document, decorations, run, latestRun) {
   const all = checkbox('All regions', selectable, () => types.every(kind => !filter.hiddenTypes.has(kind)),
     checked => types.forEach(kind => setType(kind, checked)));
   const groups = types.map(kind => {
-    const name = kind === 'File' ? 'Code' : kind;
-    return checkbox(`All ${name} regions`, selectable.filter(record => record.kind === kind),
+    return checkbox(`All ${regionName(kind)} regions`, selectable.filter(record => record.kind === kind),
       () => !filter.hiddenTypes.has(kind), checked => setType(kind, checked));
   }).join('');
   const rows = records.map(record => {
@@ -263,34 +281,114 @@ ${all}${groups}<hr><div class="dump">${rows}</div>
   });
 }
 
-function registerLegend(decorations) {
-  const uri = vscode.Uri.parse('covmap-tools:/Coverage Legend.txt');
-  const regions = [
-    ['File', '<Code region>'],
-    ['Gap', '<Gap region>'],
-    ['Branch', '<Branch region>'],
-    ['Decision', '<Decision region>'],
-    ['Skipped', '<Skipped region>'],
-    ['Expansion', '<Expansion region>']
-  ];
-  function paint(editor) {
-    const ranges = Object.fromEntries(
-      regions.map(([kind], index) => [kind, [editor.document.lineAt(index * 2).range]])
-    );
-    applyCoverage(editor, decorations, ranges);
-  }
+function paintLegend(editor, decorations) {
+  const ranges = Object.fromEntries(
+    legendOrder.map((kind, index) => [kind, [editor.document.lineAt(index * 2).range]])
+  );
+  applyCoverage(editor, decorations, ranges);
+}
+
+function registerLegend(decorations, uri) {
   return [
     vscode.workspace.registerTextDocumentContentProvider(uri.scheme, {
-      provideTextDocumentContent: () => regions.map(([, label]) => label).join('\n\n')
+      provideTextDocumentContent: () => legendOrder.map(kind => `<${regionName(kind)} region>`).join('\n\n')
     }),
     vscode.commands.registerCommand('covmapTools.showLegend', async () => {
       const document = await vscode.workspace.openTextDocument(uri);
-      paint(await vscode.window.showTextDocument(document));
-    }),
-    vscode.window.onDidChangeVisibleTextEditors(editors => {
-      for (const editor of editors) {
-        if (editor.document.uri.toString() === uri.toString()) paint(editor);
+      paintLegend(await vscode.window.showTextDocument(document), decorations);
+    })
+  ];
+}
+
+function registerRegionConfiguration(storage, preferences, repaintColors) {
+  let panel;
+  return [
+    { dispose: () => panel?.dispose() },
+    vscode.commands.registerCommand('covmapTools.configure', () => {
+      if (panel) {
+        panel.reveal();
+        return;
       }
+      panel = vscode.window.createWebviewPanel('covmapTools.configure', 'Configure Coverage Mapping',
+        vscode.ViewColumn.Beside, { enableScripts: true, localResourceRoots: [] });
+      const rows = Object.entries(preferences).map(([kind, { visible, light, dark }]) => {
+        const name = regionName(kind);
+        return `<tr data-kind="${kind}"><th scope="row">${name}</th>
+          <td><input type="checkbox" data-setting="visible" aria-label="Show ${name} by default"${visible ? ' checked' : ''}></td>
+          <td><input type="color" data-setting="light" aria-label="${name} light theme color" value="${light}"></td>
+          <td><input type="color" data-setting="dark" aria-label="${name} dark theme color" value="${dark}"></td></tr>`;
+      }).join('');
+      const nonce = randomUUID();
+      const messages = panel.webview.onDidReceiveMessage(async message => {
+        const restore = message?.type === 'restoreDefaults';
+        if (restore) {
+          const changed = [];
+          for (const [kind, colors] of Object.entries(defaultColors)) {
+            const { light, dark } = preferences[kind];
+            if (light !== colors.light || dark !== colors.dark) changed.push(kind);
+            preferences[kind] = { ...colors, visible: true };
+          }
+          repaintColors(changed);
+          void panel.webview.postMessage(preferences);
+        } else {
+          if (!message || !Object.keys(defaultColors).includes(message.kind)) return;
+          const { kind, setting, value } = message;
+          if (setting === 'visible' ? typeof value !== 'boolean'
+            : (setting !== 'light' && setting !== 'dark') || !isColor(value)) return;
+          if (preferences[kind][setting] === value) return;
+          preferences[kind][setting] = value;
+          if (setting !== 'visible') repaintColors([kind]);
+        }
+        try {
+          await storage.update(preferencesKey, restore ? undefined : preferences);
+        } catch (error) {
+          vscode.window.showErrorMessage(`Covmap Tools: Changes apply for this session, but could not be saved: ${error.message}`);
+        }
+      });
+      panel.onDidDispose(() => {
+        messages.dispose();
+        panel = undefined;
+      });
+      panel.webview.html = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'">
+<style nonce="${nonce}">
+  th, td { padding: 4px 10px; text-align: left; }
+  td { text-align: center; }
+  dialog { color: var(--vscode-editor-foreground); background: var(--vscode-editor-background); }
+  button { color: var(--vscode-button-foreground); background: var(--vscode-button-background); border: 0; padding: 5px 10px; }
+  button:hover { background: var(--vscode-button-hoverBackground); }
+</style></head>
+<body><h1>Configure Coverage Mapping</h1>
+<p>Visibility defaults apply to newly opened files. Colors update immediately.</p>
+<table><thead><tr><th scope="col">Region</th><th scope="col">Visible by default</th>
+<th scope="col">Light theme</th><th scope="col">Dark theme</th></tr></thead><tbody>${rows}</tbody></table>
+<p><button type="button" id="restore">Restore defaults</button></p>
+<dialog aria-labelledby="restore-title"><form method="dialog">
+  <h2 id="restore-title">Restore defaults?</h2>
+  <p>This resets all colors and makes all region types visible by default in newly opened files.</p>
+  <button value="cancel" autofocus>Cancel</button>
+  <button value="restore" id="confirm-restore">Restore defaults</button>
+</form></dialog>
+<script nonce="${nonce}">
+  const vscode = acquireVsCodeApi();
+  document.getElementById('restore').addEventListener('click', () => document.querySelector('dialog').showModal());
+  document.getElementById('confirm-restore').addEventListener('click', () => vscode.postMessage({ type: 'restoreDefaults' }));
+  window.addEventListener('message', ({ data }) => {
+    for (const input of document.querySelectorAll('input[data-setting]')) {
+      const value = data[input.closest('tr').dataset.kind][input.dataset.setting];
+      if (input.type === 'checkbox') input.checked = value;
+      else input.value = value;
+    }
+  });
+  document.querySelector('table').addEventListener('change', ({ target }) => {
+    if (!(target instanceof HTMLInputElement)) return;
+    vscode.postMessage({
+      kind: target.closest('tr').dataset.kind, setting: target.dataset.setting,
+      value: target.type === 'checkbox' ? target.checked : target.value
+    });
+  });
+</script></body></html>`;
     })
   ];
 }
@@ -299,7 +397,7 @@ function isCFile(document) {
   return document?.languageId === 'c' && document.uri.scheme === 'file';
 }
 
-async function dumpCoverageMapping(document, output, decorations, latestRun, live = false) {
+async function dumpCoverageMapping(document, output, decorations, latestRun, defaultVisibility, live = false) {
   if (!isCFile(document)) {
     vscode.window.showErrorMessage('Covmap Tools: Open a C file to dump its coverage mapping.');
     return;
@@ -315,7 +413,7 @@ async function dumpCoverageMapping(document, output, decorations, latestRun, liv
   previous?.panel?.dispose();
   const run = {
     version,
-    filter: previous?.filter ?? { hiddenTypes: new Set(), hiddenRecords: new Set() }
+    filter: previous?.filter ?? { hiddenTypes: new Set(defaultVisibility.get(document)), hiddenRecords: new Set() }
   };
   latestRun.set(document, run);
   renderRecords(document, decorations, [], run.filter);
@@ -344,7 +442,7 @@ async function dumpCoverageMapping(document, output, decorations, latestRun, liv
   }
 }
 
-function registerLiveCoverage(output, decorations, latestRun) {
+function registerLiveCoverage(decorations, latestRun, dump) {
   const watches = new Map();
 
   function updateToolbar() {
@@ -401,7 +499,7 @@ function registerLiveCoverage(output, decorations, latestRun) {
       return state.running;
     }
     state.queued = false;
-    state.running = dumpCoverageMapping(state.document, output, decorations, latestRun, true);
+    state.running = dump(state.document, true);
     await state.running;
     state.running = undefined;
     if (watches.get(state.document) !== state) {
@@ -419,15 +517,6 @@ function registerLiveCoverage(output, decorations, latestRun) {
       watches.clear();
     } },
     vscode.workspace.onDidCloseTextDocument(stop),
-    vscode.window.onDidChangeVisibleTextEditors(editors => {
-      const documents = new Set(editors.map(editor => editor.document));
-      for (const document of documents) {
-        const run = latestRun.get(document);
-        if (run?.records && document.version === run.version) {
-          renderRecords(document, decorations, run.records, run.filter);
-        }
-      }
-    }),
     vscode.workspace.onDidChangeTextDocument(({ document, contentChanges }) => {
       if (!contentChanges.length) return;
       const run = latestRun.get(document);
@@ -482,43 +571,64 @@ function registerLiveCoverage(output, decorations, latestRun) {
 function activate(context) {
   const output = vscode.window.createOutputChannel('Covmap Tools');
   const latestRun = new WeakMap();
-  const createDecoration = options => vscode.window.createTextEditorDecorationType(options);
-  const decorations = {
-    File: createDecoration({
-      backgroundColor: '#48272E',
-      light: { backgroundColor: '#F6DCE1' }
-    }),
-    Decision: createDecoration({
-      backgroundColor: '#39294B',
-      light: { backgroundColor: '#EDE0F7' }
-    }),
-    Branch: createDecoration({
-      backgroundColor: '#1E3B2E',
-      light: { backgroundColor: '#D9F0E2' }
-    }),
-    Gap: createDecoration({
-      backgroundColor: '#463518',
-      light: { backgroundColor: '#F6E8CB' }
-    }),
-    Skipped: createDecoration({
-      backgroundColor: '#404040',
-      light: { backgroundColor: '#E7E7E7' }
-    }),
-    Expansion: createDecoration({
-      backgroundColor: '#143743',
-      light: { backgroundColor: '#CFEFF4' }
-    })
+  const defaultVisibility = new WeakMap();
+  const legend = vscode.Uri.parse('covmap-tools:/Coverage Legend.txt');
+  const stored = context.globalState.get(preferencesKey);
+  const preferences = Object.fromEntries(Object.entries(defaultColors).map(([kind, colors]) => {
+    const saved = stored?.[kind];
+    return [kind, {
+      visible: saved?.visible !== false,
+      dark: isColor(saved?.dark) ? saved.dark : colors.dark,
+      light: isColor(saved?.light) ? saved.light : colors.light
+    }];
+  }));
+  function rememberVisibility(document) {
+    if (isCFile(document) && !defaultVisibility.has(document)) {
+      defaultVisibility.set(document, Object.keys(preferences).filter(kind => !preferences[kind].visible));
+    }
+  }
+  vscode.workspace.textDocuments.forEach(rememberVisibility);
+
+  function createDecoration(kind) {
+    const { dark, light } = preferences[kind];
+    return vscode.window.createTextEditorDecorationType({ backgroundColor: dark, light: { backgroundColor: light } });
+  }
+  const decorations = Object.fromEntries(Object.keys(preferences).map(kind => [kind, createDecoration(kind)]));
+  function repaint(editors) {
+    for (const editor of editors) {
+      if (editor.document.uri.toString() === legend.toString()) paintLegend(editor, decorations);
+    }
+    for (const document of new Set(editors.map(editor => editor.document))) {
+      const run = latestRun.get(document);
+      if (run?.records && document.version === run.version) {
+        renderRecords(document, decorations, run.records, run.filter);
+      }
+    }
+  }
+  const dump = (document, live) => {
+    rememberVisibility(document);
+    return dumpCoverageMapping(document, output, decorations, latestRun, defaultVisibility, live);
   };
   context.subscriptions.push(
     output,
-    ...Object.values(decorations),
-    ...registerLegend(decorations),
-    ...registerLiveCoverage(output, decorations, latestRun),
+    { dispose: () => Object.values(decorations).forEach(decoration => decoration.dispose()) },
+    vscode.workspace.onDidOpenTextDocument(rememberVisibility),
+    vscode.window.onDidChangeVisibleTextEditors(repaint),
+    ...registerLegend(decorations, legend),
+    ...registerRegionConfiguration(context.globalState, preferences, kinds => {
+      for (const kind of kinds) {
+        const old = decorations[kind];
+        decorations[kind] = createDecoration(kind);
+        old.dispose();
+      }
+      if (kinds.length) repaint(vscode.window.visibleTextEditors);
+    }),
+    ...registerLiveCoverage(decorations, latestRun, dump),
     vscode.commands.registerCommand('covmapTools.helloWorld', () =>
       vscode.window.showInformationMessage('Covmap Tools is running.')
     ),
     vscode.commands.registerCommand('covmapTools.dumpCoverageMapping', () =>
-      dumpCoverageMapping(vscode.window.activeTextEditor?.document, output, decorations, latestRun)
+      dump(vscode.window.activeTextEditor?.document)
     )
   );
 }
