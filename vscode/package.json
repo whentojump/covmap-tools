@@ -4,6 +4,11 @@
   "description": "Inspect Clang coverage mappings for C files.",
   "version": "0.0.31",
   "publisher": "local",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/whentojump/covmap-tools.git",
+    "directory": "vscode"
+  },
   "icon": "logo.png",
   "engines": {
     "vscode": "^1.74.0"
