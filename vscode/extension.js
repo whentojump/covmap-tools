@@ -303,29 +303,13 @@ async function dumpCoverageMapping(editor, output, decorations, latestRun, live 
 }
 
 function registerLiveCoverage(output, decorations, latestRun) {
-  const command = 'covmapTools.toggleLiveCoverage';
-  const selectCommand = 'covmapTools.selectRegions';
-  const codeLenses = new vscode.EventEmitter();
   let watch;
 
-  const provider = {
-    onDidChangeCodeLenses: codeLenses.event,
-    provideCodeLenses(document) {
-      if (document.languageId !== 'c' || document.uri.scheme !== 'file') {
-        return [];
-      }
-      const line = document.lineCount - 1;
-      const active = watch?.editor.document === document;
-      const range = new vscode.Range(line, 0, line, 0);
-      return [
-        new vscode.CodeLens(range, {
-          title: `${active ? 'Hide' : 'Show'} coverage mapping`,
-          command
-        }),
-        new vscode.CodeLens(range, { title: 'Select regions', command: selectCommand })
-      ];
-    }
-  };
+  function updateToolbar() {
+    const uri = watch?.editor.document.uri;
+    // The workbench sees remote files as vscode-remote URIs and compares their URI paths.
+    void vscode.commands.executeCommand('setContext', 'covmapTools.liveCoveragePaths', uri ? [uri.path, uri.fsPath] : []);
+  }
 
   function stop() {
     if (watch) {
@@ -334,8 +318,33 @@ function registerLiveCoverage(output, decorations, latestRun) {
       latestRun.delete(watch.editor);
       applyCoverage(watch.editor, decorations);
       watch = undefined;
+      updateToolbar();
     }
-    codeLenses.fire();
+  }
+
+  async function editorForCommand(resource) {
+    const active = vscode.window.activeTextEditor;
+    if (!(resource instanceof vscode.Uri) || active?.document.uri.toString() === resource.toString()) {
+      return active;
+    }
+    const editor = vscode.window.visibleTextEditors.find(candidate =>
+      candidate.document.uri.toString() === resource.toString()
+    );
+    if (isCEditor(editor)) {
+      return vscode.window.showTextDocument(editor.document, { viewColumn: editor.viewColumn });
+    }
+  }
+
+  function start(editor) {
+    if (!isCEditor(editor)) {
+      vscode.window.showErrorMessage('Covmap Tools: Open a C file to show live coverage mapping.');
+      return;
+    }
+    if (watch?.editor === editor) return;
+    stop();
+    watch = { editor };
+    updateToolbar();
+    return refresh(watch);
   }
 
   async function refresh(state) {
@@ -355,9 +364,8 @@ function registerLiveCoverage(output, decorations, latestRun) {
     }
   }
 
+  updateToolbar();
   return [
-    codeLenses,
-    vscode.languages.registerCodeLensProvider({ language: 'c', scheme: 'file' }, provider),
     { dispose: () => clearTimeout(watch?.timer) },
     vscode.window.onDidChangeActiveTextEditor(editor => {
       if (!editor && watch && latestRun.get(watch.editor)?.panel) return;
@@ -372,8 +380,8 @@ function registerLiveCoverage(output, decorations, latestRun) {
       state.queued = false;
       state.timer = setTimeout(() => { void refresh(state); }, 500);
     }),
-    vscode.commands.registerCommand(selectCommand, async () => {
-      const editor = vscode.window.activeTextEditor;
+    vscode.commands.registerCommand('covmapTools.selectRegions', async resource => {
+      const editor = await editorForCommand(resource);
       if (!isCEditor(editor)) {
         vscode.window.showErrorMessage('Covmap Tools: Open a C file to select regions.');
         return;
@@ -382,7 +390,7 @@ function registerLiveCoverage(output, decorations, latestRun) {
       if (!run?.records || run.version !== editor.document.version) {
         if (!watch) {
           watch = { editor };
-          codeLenses.fire();
+          updateToolbar();
         }
         clearTimeout(watch.timer);
         const state = watch;
@@ -401,18 +409,15 @@ function registerLiveCoverage(output, decorations, latestRun) {
       }
       selectRegions(editor, decorations, run, latestRun);
     }),
-    vscode.commands.registerCommand(command, () => {
-      if (watch) {
+    vscode.commands.registerCommand('covmapTools.toggleLiveCoverage', () =>
+      watch ? stop() : start(vscode.window.activeTextEditor)
+    ),
+    vscode.commands.registerCommand('covmapTools.showLiveCoverage', async resource =>
+      start(await editorForCommand(resource))
+    ),
+    vscode.commands.registerCommand('covmapTools.hideLiveCoverage', resource => {
+      if (!(resource instanceof vscode.Uri) || watch?.editor.document.uri.toString() === resource.toString()) {
         stop();
-      } else {
-        const editor = vscode.window.activeTextEditor;
-        if (!isCEditor(editor)) {
-          vscode.window.showErrorMessage('Covmap Tools: Open a C file to show live coverage mapping.');
-          return;
-        }
-        watch = { editor };
-        codeLenses.fire();
-        return refresh(watch);
       }
     })
   ];

@@ -14,16 +14,16 @@ are ignored; the ranges are not runtime coverage results.
 Run **Covmap Tools: Show Legend** to open a read-only editor with an example of
 each highlight. No file is created on disk.
 
-For live updates, click the **Show coverage mapping** CodeLens at the bottom of
-a C editor. The extension compiles the current buffer, including unsaved edits,
-after 500 ms without typing. Edits clear the previous highlights. If Clang
+For live updates, click the **Show coverage mapping** (eye) icon in the upper
+right of a C editor. The extension compiles the current buffer, including
+unsaved edits, after 500 ms without typing. Edits clear the previous highlights. If Clang
 cannot compile the buffer, diagnostics go to the Output channel without a
 pop-up, and highlighting resumes once the code compiles. Click **Hide coverage
-mapping** or switch editors to stop live updates. CodeLens must be enabled in
-VS Code settings.
+mapping** or switch editors to stop live updates. You can also run **Covmap
+Tools: Toggle Live Coverage Mapping** from the Command Palette.
 
-Click **Select regions** beside the toggle to open the selector alongside the
-editor. Use **All regions**, the type checkboxes, or individual records to
+Click **Covmap Tools: Select Regions** beside the toggle to open the selector
+alongside the editor. Use **All regions**, the type checkboxes, or individual records to
 change highlights immediately. The lower list follows Clang's dump order and
 includes unsupported records such as `Expansion` as read-only text. Closing
 the tab keeps your selections. Editing the file closes the selector because its

@@ -2,7 +2,7 @@
   "name": "covmap-tools",
   "displayName": "Covmap Tools",
   "description": "Inspect Clang coverage mappings for C files.",
-  "version": "0.0.14",
+  "version": "0.0.15",
   "publisher": "local",
   "engines": {
     "vscode": "^1.74.0"
@@ -17,6 +17,29 @@
   "main": "./extension.js",
   "activationEvents": ["onLanguage:c"],
   "contributes": {
+    "menus": {
+      "editor/title": [
+        {
+          "command": "covmapTools.showLiveCoverage",
+          "when": "resourceLangId == c && resourceScheme =~ /^(file|vscode-remote)$/ && resourcePath not in covmapTools.liveCoveragePaths",
+          "group": "navigation@20"
+        },
+        {
+          "command": "covmapTools.hideLiveCoverage",
+          "when": "resourceLangId == c && resourceScheme =~ /^(file|vscode-remote)$/ && resourcePath in covmapTools.liveCoveragePaths",
+          "group": "navigation@20"
+        },
+        {
+          "command": "covmapTools.selectRegions",
+          "when": "resourceLangId == c && resourceScheme =~ /^(file|vscode-remote)$/",
+          "group": "navigation@21"
+        }
+      ],
+      "commandPalette": [
+        { "command": "covmapTools.showLiveCoverage", "when": "false" },
+        { "command": "covmapTools.hideLiveCoverage", "when": "false" }
+      ]
+    },
     "configuration": {
       "title": "Covmap Tools",
       "properties": {
@@ -46,8 +69,19 @@
         "title": "Covmap Tools: Toggle Live Coverage Mapping"
       },
       {
+        "command": "covmapTools.showLiveCoverage",
+        "title": "Show coverage mapping",
+        "icon": "$(eye)"
+      },
+      {
+        "command": "covmapTools.hideLiveCoverage",
+        "title": "Hide coverage mapping",
+        "icon": "$(eye-closed)"
+      },
+      {
         "command": "covmapTools.selectRegions",
-        "title": "Covmap Tools: Select Regions"
+        "title": "Covmap Tools: Select Regions",
+        "icon": "$(list-selection)"
       }
     ]
   }
