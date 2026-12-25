@@ -409,6 +409,7 @@ async function dumpCoverageMapping(document, output, decorations, latestRun, def
 
   const file = document.uri.fsPath;
   const version = document.version;
+  const snapshot = live ? document.getText() : undefined;
   const previous = latestRun.get(document);
   previous?.panel?.dispose();
   const run = {
@@ -424,7 +425,7 @@ async function dumpCoverageMapping(document, output, decorations, latestRun, def
   const isCurrent = () => latestRun.get(document) === run && document.version === version && !document.isClosed;
 
   try {
-    const dump = await compileCoverage(file, live && document.isDirty ? document.getText() : undefined, output);
+    const dump = await compileCoverage(file, snapshot, output);
     if (isCurrent()) {
       run.records = coverageRecords(document, dump);
       renderRecords(document, decorations, run.records, run.filter);

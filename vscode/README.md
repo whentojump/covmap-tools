@@ -21,9 +21,10 @@ No file is created on disk.
 
 For live updates, click the **Show coverage mapping** (eye) icon in the upper
 right of a C editor. The extension compiles the current buffer, including
-unsaved edits, after 500 ms without typing. Edits clear the previous highlights. If Clang
-cannot compile the buffer, diagnostics go to the Output channel without a
-pop-up, and highlighting resumes once the code compiles. Live coverage is
+unsaved edits, after 500 ms without typing. Each run uses a snapshot of the
+editor text, even if the file on disk changes. Edits clear the previous highlights.
+If Clang cannot compile the buffer, diagnostics go to the Output channel without
+a pop-up, and highlighting resumes once the code compiles. Live coverage is
 per file and stays on when you switch tabs. Click **Hide coverage mapping**
 or close the file to stop live updates. You can also run **Covmap
 Tools: Toggle Live Coverage Mapping** from the Command Palette.
