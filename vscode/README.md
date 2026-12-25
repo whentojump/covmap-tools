@@ -1,87 +1,117 @@
 # Covmap Tools for VS Code
 
-For a one-off diagnostic, run **Covmap Tools: Dump Coverage Mapping** from the
-Command Palette on a saved C file. The **Covmap Tools** Output channel displays
-Clang's raw coverage mapping and diagnostics. The command does not enable live
-updates or leave an object file.
+See which parts of a C file Clang maps for
+[source-based coverage](https://releases.llvm.org/23.1.0/tools/clang/docs/SourceBasedCodeCoverage.html).
+Covmap Tools runs Clang with `-Xclang -dump-coverage-mapping`, highlights the
+reported ranges in your editor, and shows the
+[coverage mapping](https://releases.llvm.org/23.1.0/docs/CoverageMappingFormat.html)
+records on hover. It shows what Clang maps, not which code your tests actually
+ran. No test execution or profiling data is needed.
 
-The default highlights are gray for plain regions, purple for decisions,
-green for branches, amber for gaps, rose for skipped regions, and cyan for
-expansion sites.
-The backgrounds are opaque, with shades for light and dark themes.
-Where ranges overlap, the highest-priority visible type wins. **Select Regions**
-and **Configure** list types from highest to lowest priority: Expansion, Branch,
-Decision, Skipped, Gap, Code. Hiding a region reveals any lower-priority highlight
-underneath.
-Highlights clear when the file is edited. File IDs and counter expressions
-are ignored; the ranges are not runtime coverage results. An expansion
-highlight marks the invocation, not the expanded contents.
+## Quick start
 
-Run **Covmap Tools: Show Legend** to open a read-only editor with an example of
-each highlight. The colors are restored when you return to the legend tab.
-No file is created on disk.
+You need VS Code 1.74 or later, a trusted workspace, and Clang on the machine
+where the extension runs. If you have a `.vsix`, install it with
+**Extensions: Install from VSIX...** in the Command Palette. For Remote-SSH,
+install the extension in the remote window and Clang on the remote host.
 
-For live updates, click the **Show coverage mapping** (eye) icon in the upper
-right of a C editor. The extension compiles the current buffer, including
-unsaved edits, after 500 ms without typing. Each run uses a snapshot of the
-editor text, even if the file on disk changes. Edits clear the previous highlights.
-If Clang cannot compile the buffer, diagnostics go to the Output channel without
-a pop-up, and highlighting resumes once the code compiles. Live coverage is
-per file and stays on when you switch tabs. Click **Hide coverage mapping**
-or close the file to stop live updates. You can also run **Covmap
-Tools: Toggle Live Coverage Mapping** from the Command Palette.
+1. Open a C file.
+2. Click **Show coverage mapping** (eye icon) in the upper-right editor toolbar.
+3. Hover over a condition or macro invocation to see its coverage records,
+   or click **Select Regions** beside the eye icon to filter the highlights.
 
-Hover over a position in a C file to see every coverage record whose range
-includes it, in Clang's dump order. This works with highlights off and includes
-records hidden by filters or other highlights. The first hover for a new buffer
-version may wait for Clang if no live compilation is available.
+![C editor showing coverage highlights, a hover tooltip with coverage mapping records, and the Select Regions panel](images/screenshot.png)
 
-Click **Covmap Tools: Select Regions** beside the toggle to open the selector
-alongside the editor. Use **All regions**, the type checkboxes, or individual
-records to change highlights immediately. The lower list follows Clang's dump
-order; function names and lines without a highlight are read-only. Closing
-the tab keeps your selections. Editing the file closes the selector because its
-ranges are out of date. If no mapping is available, this starts live coverage.
-Type filters apply across live edits; individual records match by type and
-coordinates. Hiding live coverage resets the selection.
+## Features
 
-Click the **Configure** gear beside **Select Regions** to set which types
-show by default in newly opened C files and to pick each type's background
-color for light and dark themes. Visibility changes leave already open files
-alone. Color changes update current highlights and the legend immediately.
-Preferences are saved automatically in the active VS Code profile's extension
-storage, not in `settings.json`. **Restore defaults** asks for confirmation
-before resetting the colors and making all types visible in newly opened C
-files.
+### Live highlights
 
-Set **Covmap Tools: Clang Path** (`covmapTools.clangPath`) to the absolute path
-of a Clang executable. If Clang rejects `-fcoverage-mcdc` as unsupported, the
-extension retries once without it; the resulting dump has no MC/DC Decision
-records. In a Remote - SSH
-window, set this in the remote settings and use a path on the remote host
-(for example, `/usr/bin/clang-23` on `dspsb-220-1.1`). If this setting is empty,
-the extension looks for `clang` on `PATH` in a fresh interactive Bash shell.
-This picks up `PATH` changes in `~/.bashrc` on the extension host, but not
-changes made manually in an already-open terminal. The command reports an
-error if it cannot run `clang`.
+Highlights update after 500 ms without edits, including changes you haven't
+saved. Editing clears the old highlights. If compilation fails, the highlights
+stay off until Clang can compile the file again. Live highlighting is per file:
+switching tabs leaves it on; clicking **Hide coverage mapping** or closing the
+file stops it.
 
-The extension follows [clangd's compilation database
-conventions](https://clangd.llvm.org/design/compile-commands). At each level,
-starting in the source file's directory and walking up, it checks
-`compile_commands.json`, `build/compile_commands.json`, then
-`compile_flags.txt`. The first database wins.
+### Inspect regions on hover
 
-For JSON, it uses the first matching entry's flags and working directory.
-For `compile_flags.txt`, put one argument per line, with no compiler or source
+Hover shows **every matching record** in Clang's dump order, even when
+highlights are off or a record is hidden by a filter. The first hover after an
+edit may wait for Clang.
+
+### Filter highlights with Select Regions
+
+**Select Regions** opens a side panel with checkboxes for all regions, each
+type, and individual records. Changes apply immediately to the current file.
+Closing the panel keeps your selection; editing closes it because the listed
+ranges are stale. Type filters carry across edits, while individual selections
+match by type and coordinates. **Hide coverage mapping** resets the selection.
+If no current mapping is available, opening the selector starts live coverage.
+
+### Region types
+
+When ranges overlap, the highest-priority visible region supplies the
+background. From highest to lowest: **Expansion, Branch, Decision, Skipped,
+Gap, Code**. Hide a region to reveal the next one underneath.
+
+Run **Covmap Tools: Show Legend** to preview the colors in a read-only tab.
+
+## Configuration
+
+### Colors and default visibility
+
+Click **Configure** (gear icon) in the C editor toolbar to choose a light- and
+dark-theme background color for each type and which types are visible by
+default. Colors update immediately in the editor and legend; visibility
+defaults apply only to newly opened files.
+
+These preferences are stored in your local VS Code profile's extension
+storage, not in `settings.json`. They follow that profile across SSH remotes.
+**Restore defaults** asks for confirmation before resetting the colors and
+making all types visible by default again.
+
+### Clang executable
+
+Set **Covmap Tools: Clang Path** (`covmapTools.clangPath`) to an absolute path,
+such as `/usr/bin/clang-23`. This is a machine-scoped setting: in a Remote-SSH
+window, set it in **Remote Settings** for that host.
+
+If left blank, Covmap Tools finds `clang` on the `PATH` of a fresh interactive
+Bash shell. That includes changes in `~/.bashrc`, but not changes made only in
+an already-open terminal.
+
+Clang 18 through 23 have been tested with MC/DC enabled. If Clang rejects
+`-fcoverage-mcdc` (as Clang 14 through 17 do), the extension retries once without it.
+Those dumps don't include MC/DC Decision regions.
+
+### Project compile flags
+
+If your project needs include paths, defines, or other compiler flags, provide a
+`compile_commands.json` or a `compile_flags.txt`. Covmap Tools walks up from the
+C file's directory, checking these paths at each level:
+
+1. `compile_commands.json`
+2. `build/compile_commands.json`
+3. `compile_flags.txt`
+
+The first file found wins. For JSON, Covmap Tools uses the first matching
+entry's flags and working directory, but runs its own configured Clang. For
+`compile_flags.txt`, use one argument per line, without the compiler or source
 filename. Relative paths resolve from the directory containing that file.
-The extension still uses its configured Clang and suppresses normal object
-and dependency outputs. With no database or matching JSON entry, it uses
-default flags. It does not read `.clangd` settings or infer flags from another
-source file.
 
-To run from source, open this `vscode` directory in your Remote - SSH window and
-press **F5** to launch **Run Covmap Tools**. Run the command in the Extension
-Development Host window. No build step or npm dependencies are required.
+If no database is found or the JSON database has no entry for the file, Covmap
+Tools uses its default flags. It does not read `.clangd` or borrow flags from
+neighboring files.
 
-The extension icon is `logo.png`, rendered from `logo.svg`. After editing the
-SVG, regenerate the PNG with `convert -background none logo.svg PNG32:logo.png`.
+## Commands
+
+Search for **Covmap Tools** in the Command Palette. The show and hide buttons
+are only in the C editor toolbar.
+
+| Command | Where | What it does |
+| --- | --- | --- |
+| **Show coverage mapping** / **Hide coverage mapping** | Toolbar | Start or stop live highlights for this file. |
+| **Toggle Live Coverage Mapping** | Command Palette | Toggle live highlights for the active C file. |
+| **Select Regions** | Toolbar, Command Palette | Choose which regions to highlight in this file. |
+| **Configure** | Toolbar, Command Palette | Set colors and default visibility. |
+| **Show Legend** | Command Palette | Preview each region type's highlight. |
+| **Dump Coverage Mapping** | Command Palette | Run Clang once on a saved C file and show the raw dump without starting live updates. |
