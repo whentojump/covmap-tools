@@ -7,8 +7,8 @@ let cached;
 
 async function findDatabase(file) {
   for (let dir = path.dirname(file); ; dir = path.dirname(dir)) {
-    for (const base of [dir, path.join(dir, 'build')]) {
-      const database = path.join(base, 'compile_commands.json');
+    for (const name of ['compile_commands.json', 'build/compile_commands.json', 'compile_flags.txt']) {
+      const database = path.join(dir, name);
       let stat;
       try {
         stat = await fs.stat(database);
@@ -19,7 +19,14 @@ async function findDatabase(file) {
       const stamp = `${stat.dev}:${stat.ino}:${stat.size}:${stat.mtimeMs}:${stat.ctimeMs}`;
       if (cached?.database === database && cached.stamp === stamp) return cached;
       try {
-        const entries = JSON.parse((await fs.readFile(database, 'utf8')).replace(/^\uFEFF/, ''));
+        const contents = (await fs.readFile(database, 'utf8')).replace(/^\uFEFF/, '');
+        const base = path.dirname(database);
+        if (name === 'compile_flags.txt') {
+          const flags = contents.split('\n').map(line => line.trim()).filter(Boolean);
+          cached = { database, stamp, cwd: base, flags };
+          return cached;
+        }
+        const entries = JSON.parse(contents);
         if (!Array.isArray(entries) || entries.some(entry =>
           typeof entry?.file !== 'string' || typeof entry.directory !== 'string' ||
           !(Array.isArray(entry.arguments)
@@ -147,26 +154,33 @@ async function getCoverageCommand(file, coverageFlags, output) {
   const found = await findDatabase(file);
   if (!found) return { cwd: path.dirname(file), args: [...coverageFlags, file] };
   const { database, commands } = found;
-  const command = commands.get(file);
-  if (!command) {
-    output.appendLine(`No entry for ${file} in ${database}; using default flags.`);
-    return { cwd: path.dirname(file), args: [...coverageFlags, file] };
-  }
-  const { entry, cwd } = command;
   try {
-    const args = entry.arguments ?? splitCommand(entry.command);
-    let compiler = 0;
-    while (/^(?:ccache|sccache|distcc)(?:\.exe)?$/.test(path.basename(args[compiler] ?? ''))) {
-      if (!args[compiler + 1] || args[compiler + 1].startsWith('-') ||
-        path.resolve(cwd, args[compiler + 1]) === file) break;
-      compiler++;
+    let cwd, args;
+    if (found.flags) {
+      cwd = found.cwd;
+      args = [...await expandResponses(found.flags, cwd), file];
+    } else {
+      const command = commands.get(file);
+      if (!command) {
+        output.appendLine(`No entry for ${file} in ${database}; using default flags.`);
+        return { cwd: path.dirname(file), args: [...coverageFlags, file] };
+      }
+      cwd = command.cwd;
+      const { entry } = command;
+      args = entry.arguments ?? splitCommand(entry.command);
+      let compiler = 0;
+      while (/^(?:ccache|sccache|distcc)(?:\.exe)?$/.test(path.basename(args[compiler] ?? ''))) {
+        if (!args[compiler + 1] || args[compiler + 1].startsWith('-') ||
+          path.resolve(cwd, args[compiler + 1]) === file) break;
+        compiler++;
+      }
+      if (!args[compiler] || args[compiler].startsWith('-') || args[compiler].includes('=') ||
+        /^(?:sh|bash|dash|zsh|env|cmd(?:\.exe)?)$/.test(path.basename(args[compiler]))) {
+        throw new Error('Expected a compiler invocation, not a shell command.');
+      }
+      args = await expandResponses(args.slice(compiler + 1), cwd);
     }
-    if (!args[compiler] || args[compiler].startsWith('-') || args[compiler].includes('=') ||
-      /^(?:sh|bash|dash|zsh|env|cmd(?:\.exe)?)$/.test(path.basename(args[compiler]))) {
-      throw new Error('Expected a compiler invocation, not a shell command.');
-    }
-    const expanded = await expandResponses(args.slice(compiler + 1), cwd);
-    const flags = coverageArguments(expanded, cwd, file, coverageFlags);
+    const flags = coverageArguments(args, cwd, file, coverageFlags);
     output.appendLine(`Using compile flags from ${database} (working directory: ${cwd}).`);
     return { cwd, args: flags };
   } catch (error) {
