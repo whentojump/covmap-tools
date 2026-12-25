@@ -6,9 +6,9 @@
   "publisher": "local",
   "repository": {
     "type": "git",
-    "url": "https://github.com/whentojump/covmap-tools.git",
-    "directory": "vscode"
+    "url": "https://github.com/whentojump/covmap-tools.git"
   },
+  "files": ["extension.js", "compilationDatabase.js", "images/screenshot.png", "logo.png", "logo.svg"],
   "icon": "logo.png",
   "engines": {
     "vscode": "^1.74.0"
