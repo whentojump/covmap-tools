@@ -81,3 +81,6 @@ source file.
 To run from source, open this `vscode` directory in your Remote - SSH window and
 press **F5** to launch **Run Covmap Tools**. Run the command in the Extension
 Development Host window. No build step or npm dependencies are required.
+
+The extension icon is `logo.png`, rendered from `logo.svg`. After editing the
+SVG, regenerate the PNG with `convert -background none logo.svg PNG32:logo.png`.

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128" role="img" aria-label="If statement wrapped across two lines">
+  <rect x="10" y="24" width="77" height="40" fill="#EFEFEF"/>
+  <rect x="87" y="24" width="31" height="40" fill="#AAD8BC"/>
+  <rect x="10" y="64" width="51" height="40" fill="#D4B4ED"/>
+  <rect x="61" y="64" width="29" height="40" fill="#AAD8BC"/>
+  <rect x="90" y="64" width="28" height="40" fill="#EFEFEF"/>
+  <g font-family="DejaVu Sans Mono" font-size="36" text-anchor="middle">
+    <text x="32" y="54" fill="#AF00DB">if</text>
+    <text x="73" y="54" fill="#319331">(</text>
+    <text x="102" y="54" fill="#001080">a</text>
+    <text x="35" y="94" fill="#000000">&amp;&amp;</text>
+    <text x="75" y="94" fill="#001080">b</text>
+    <text x="104" y="94" fill="#319331">)</text>
+  </g>
+</svg>
