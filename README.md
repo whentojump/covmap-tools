@@ -115,3 +115,10 @@ are only in the C editor toolbar.
 | **Configure** | Toolbar, Command Palette | Set colors and default visibility. |
 | **Show Legend** | Command Palette | Preview each region type's highlight. |
 | **Dump Coverage Mapping** | Command Palette | Run Clang once on a saved C file and show the raw dump without starting live updates. |
+
+## License
+
+Covmap Tools was developed primarily with LLM assistance. The
+[MIT No Attribution license](LICENSE) covers only rights the project's
+contributors can grant. It does not claim copyright in material that is not
+copyrightable or grant rights to third-party material.

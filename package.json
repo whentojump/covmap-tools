@@ -4,11 +4,12 @@
   "description": "Inspect Clang coverage mappings for C files.",
   "version": "0.0.31",
   "publisher": "local",
+  "license": "MIT-0",
   "repository": {
     "type": "git",
     "url": "https://github.com/whentojump/covmap-tools.git"
   },
-  "files": ["extension.js", "compilationDatabase.js", "images/screenshot.png", "logo.png", "logo.svg"],
+  "files": ["extension.js", "compilationDatabase.js", "images/screenshot.png", "logo.png", "logo.svg", "LICENSE"],
   "icon": "logo.png",
   "engines": {
     "vscode": "^1.74.0"
