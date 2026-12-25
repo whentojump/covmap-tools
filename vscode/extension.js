@@ -666,9 +666,6 @@ function activate(context) {
     }),
     ...registerLiveCoverage(decorations, latestRun, dump),
     registerCoverageHover(loadSnapshot),
-    vscode.commands.registerCommand('covmapTools.helloWorld', () =>
-      vscode.window.showInformationMessage('Covmap Tools is running.')
-    ),
     vscode.commands.registerCommand('covmapTools.dumpCoverageMapping', () =>
       dump(vscode.window.activeTextEditor?.document)
     )

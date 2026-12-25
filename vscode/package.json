@@ -2,7 +2,7 @@
   "name": "covmap-tools",
   "displayName": "Covmap Tools",
   "description": "Inspect Clang coverage mappings for C files.",
-  "version": "0.0.30",
+  "version": "0.0.31",
   "publisher": "local",
   "icon": "logo.png",
   "engines": {
@@ -58,10 +58,6 @@
       }
     },
     "commands": [
-      {
-        "command": "covmapTools.helloWorld",
-        "title": "Covmap Tools: Hello World"
-      },
       {
         "command": "covmapTools.dumpCoverageMapping",
         "title": "Covmap Tools: Dump Coverage Mapping"

@@ -1,8 +1,9 @@
 # Covmap Tools for VS Code
 
-Open a saved C file and run **Covmap Tools: Dump Coverage Mapping** from the
-Command Palette. The **Covmap Tools** Output channel displays Clang's raw
-coverage mapping and diagnostics. The command does not leave an object file.
+For a one-off diagnostic, run **Covmap Tools: Dump Coverage Mapping** from the
+Command Palette on a saved C file. The **Covmap Tools** Output channel displays
+Clang's raw coverage mapping and diagnostics. The command does not enable live
+updates or leave an object file.
 
 The default highlights are gray for plain regions, purple for decisions,
 green for branches, amber for gaps, rose for skipped regions, and cyan for
