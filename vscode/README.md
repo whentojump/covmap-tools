@@ -40,6 +40,18 @@ This picks up `PATH` changes in `~/.bashrc` on the extension host, but not
 changes made manually in an already-open terminal. The command reports an
 error if it cannot run `clang`.
 
+For `compile_commands.json`, the extension uses [clangd's default directory
+search](https://clangd.llvm.org/installation#compile_commandsjson): starting
+in the source file's directory, it checks that directory and its `build/`
+subdirectory, then repeats in each parent directory. The first database wins.
+For a matching file, it uses the first entry's flags and working directory,
+including relative include paths and response files. It still uses the
+extension's Clang, not the compiler or wrapper named in the database. Normal
+object and dependency outputs are replaced by the coverage-only invocation.
+If no database or matching entry exists, it uses the default flags. It does
+not read `.clangd` settings, `compile_flags.txt`, or infer flags from another
+source file.
+
 To run from source, open this `vscode` directory in your Remote - SSH window and
 press **F5** to launch **Run Covmap Tools**. Run the command in the Extension
 Development Host window. No build step or npm dependencies are required.

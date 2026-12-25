@@ -6,6 +6,7 @@ const fs = require('node:fs/promises');
 const { devNull, tmpdir } = require('node:os');
 const path = require('node:path');
 const vscode = require('vscode');
+const { getCoverageCommand } = require('./compilationDatabase');
 
 function coveragePosition(document, line, byteColumn) {
   if (line < 1 || line > document.lineCount || byteColumn < 1) {
@@ -70,7 +71,7 @@ async function compileCoverage(file, snapshot, output) {
   if (clangPath && !path.isAbsolute(clangPath)) {
     throw new Error('covmapTools.clangPath must be an absolute path.');
   }
-  const args = [
+  const coverageFlags = [
     '-c', '-fprofile-instr-generate', '-fcoverage-mapping', '-fcoverage-mcdc',
     '-Xclang', '-dump-coverage-mapping', '-o', devNull
   ];
@@ -86,12 +87,12 @@ async function compileCoverage(file, snapshot, output) {
         'use-external-names': false,
         roots: [{ type: 'file', name: file, 'external-contents': contents }]
       }));
-      args.push('-ivfsoverlay', overlay);
+      coverageFlags.push('-ivfsoverlay', overlay);
     }
-    args.push(file);
+    const { cwd, args } = await getCoverageCommand(file, coverageFlags, output);
     // Pass the filename as an argument, not as interpolated shell code.
     const bashArgs = ['-ic', 'command -v clang >/dev/null || exit 127; exec clang "$@"', 'covmap-tools', ...args];
-    const { code, signal, dump } = await runClang(clangPath || 'bash', clangPath ? args : bashArgs, path.dirname(file), output);
+    const { code, signal, dump } = await runClang(clangPath || 'bash', clangPath ? args : bashArgs, cwd, output);
     if (!clangPath && code === 127) {
       throw new Error('Could not run clang from the Bash PATH. Set covmapTools.clangPath to a Clang executable.');
     }
