@@ -120,11 +120,44 @@ function isVisible(record, filter) {
 }
 
 function renderRecords(editor, decorations, records, filter) {
-  const ranges = {};
+  const kinds = Object.keys(decorations);
+  const document = editor.document;
+  const boundaries = [];
   for (const record of records) {
     if (record.range && isVisible(record, filter)) {
-      (ranges[record.kind] ??= []).push(record.range);
+      const kind = kinds.indexOf(record.kind);
+      boundaries.push(
+        { offset: document.offsetAt(record.range.start), kind, delta: 1 },
+        { offset: document.offsetAt(record.range.end), kind, delta: -1 }
+      );
     }
+  }
+  boundaries.sort((a, b) => a.offset - b.offset);
+
+  // Paint only the highest-priority visible type for each span. Later types win.
+  const active = kinds.map(() => 0);
+  const spans = [];
+  let previous = 0;
+  for (const { offset, kind, delta } of boundaries) {
+    if (offset > previous) {
+      let top = active.length - 1;
+      while (top >= 0 && active[top] === 0) top--;
+      if (top !== -1) {
+        const last = spans[spans.length - 1];
+        if (last?.kind === top && last.end === previous) {
+          last.end = offset;
+        } else {
+          spans.push({ kind: top, start: previous, end: offset });
+        }
+      }
+      previous = offset;
+    }
+    active[kind] += delta;
+  }
+
+  const ranges = {};
+  for (const { kind, start, end } of spans) {
+    (ranges[kinds[kind]] ??= []).push(new vscode.Range(document.positionAt(start), document.positionAt(end)));
   }
   applyCoverage(editor, decorations, ranges);
 }
