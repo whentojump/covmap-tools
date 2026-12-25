@@ -396,7 +396,53 @@ function isCFile(document) {
   return document?.languageId === 'c' && document.uri.scheme === 'file';
 }
 
-async function dumpCoverageMapping(document, output, decorations, latestRun, defaultVisibility, live = false) {
+async function readCoverageRecords(document, output, version, snapshot) {
+  const file = document.uri.fsPath;
+  output.appendLine(`\n--- Coverage mapping: ${file} ---`);
+  if (snapshot === undefined) output.show(true);
+  try {
+    const dump = await compileCoverage(file, snapshot, output);
+    if (document.version === version && !document.isClosed) return coverageRecords(document, dump);
+  } catch (error) {
+    const message = `Could not dump coverage mapping: ${error.message}`;
+    output.appendLine(`\n${message}`);
+    if (snapshot === undefined) vscode.window.showErrorMessage(`Covmap Tools: ${message}`);
+  }
+}
+
+function createSnapshotLoader(output) {
+  const snapshots = new WeakMap();
+  return (document, refresh = false) => {
+    const version = document.version;
+    const cached = snapshots.get(document);
+    if (cached?.version === version && (!refresh || !cached.settled)) return cached.records;
+    const snapshot = { version, settled: false };
+    snapshot.records = readCoverageRecords(document, output, version, document.getText())
+      .finally(() => { snapshot.settled = true; });
+    snapshots.set(document, snapshot);
+    return snapshot.records;
+  };
+}
+
+function registerCoverageHover(loadSnapshot) {
+  return vscode.languages.registerHoverProvider({ language: 'c', scheme: 'file' }, {
+    async provideHover(document, position, token) {
+      if (token.isCancellationRequested) return;
+      const version = document.version;
+      const records = await loadSnapshot(document);
+      if (!records || token.isCancellationRequested || document.version !== version || document.isClosed) return;
+      const labels = records.filter(({ range }) =>
+        range && !position.isBefore(range.start) && position.isBefore(range.end)
+      ).map(({ label }) => label);
+      if (!labels.length) return;
+      const contents = new vscode.MarkdownString('**Coverage mapping region(s)**\n\n');
+      contents.appendCodeblock(labels.join('\n'));
+      return new vscode.Hover(contents, new vscode.Range(position, position));
+    }
+  });
+}
+
+async function dumpCoverageMapping(document, output, decorations, latestRun, defaultVisibility, loadSnapshot, live) {
   if (!isCFile(document)) {
     vscode.window.showErrorMessage('Covmap Tools: Open a C file to dump its coverage mapping.');
     return;
@@ -406,9 +452,7 @@ async function dumpCoverageMapping(document, output, decorations, latestRun, def
     return;
   }
 
-  const file = document.uri.fsPath;
   const version = document.version;
-  const snapshot = live ? document.getText() : undefined;
   const previous = latestRun.get(document);
   previous?.panel?.dispose();
   const run = {
@@ -417,28 +461,10 @@ async function dumpCoverageMapping(document, output, decorations, latestRun, def
   };
   latestRun.set(document, run);
   renderRecords(document, decorations, [], run.filter);
-  output.appendLine(`\n--- Coverage mapping: ${file} ---`);
-  if (!live) {
-    output.show(true);
-  }
-  const isCurrent = () => latestRun.get(document) === run && document.version === version && !document.isClosed;
-
-  try {
-    const dump = await compileCoverage(file, snapshot, output);
-    if (isCurrent()) {
-      run.records = coverageRecords(document, dump);
-      renderRecords(document, decorations, run.records, run.filter);
-      return true;
-    }
-  } catch (error) {
-    const message = `Could not dump coverage mapping: ${error.message}`;
-    output.appendLine(`\n${message}`);
-    if (!live) {
-      vscode.window.showErrorMessage(`Covmap Tools: ${message}`);
-    }
-    if (isCurrent()) {
-      return false;
-    }
+  const records = await (live ? loadSnapshot(document, true) : readCoverageRecords(document, output, version));
+  if (records && latestRun.get(document) === run && document.version === version && !document.isClosed) {
+    run.records = records;
+    renderRecords(document, decorations, records, run.filter);
   }
 }
 
@@ -570,6 +596,7 @@ function registerLiveCoverage(decorations, latestRun, dump) {
 
 function activate(context) {
   const output = vscode.window.createOutputChannel('Covmap Tools');
+  const loadSnapshot = createSnapshotLoader(output);
   const latestRun = new WeakMap();
   const defaultVisibility = new WeakMap();
   const legend = vscode.Uri.parse('covmap-tools:/Coverage Legend.txt');
@@ -607,7 +634,7 @@ function activate(context) {
   }
   const dump = (document, live) => {
     rememberVisibility(document);
-    return dumpCoverageMapping(document, output, decorations, latestRun, defaultVisibility, live);
+    return dumpCoverageMapping(document, output, decorations, latestRun, defaultVisibility, loadSnapshot, live);
   };
   context.subscriptions.push(
     output,
@@ -624,6 +651,7 @@ function activate(context) {
       if (kinds.length) repaint(vscode.window.visibleTextEditors);
     }),
     ...registerLiveCoverage(decorations, latestRun, dump),
+    registerCoverageHover(loadSnapshot),
     vscode.commands.registerCommand('covmapTools.helloWorld', () =>
       vscode.window.showInformationMessage('Covmap Tools is running.')
     ),

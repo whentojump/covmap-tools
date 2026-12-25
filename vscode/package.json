@@ -2,7 +2,7 @@
   "name": "covmap-tools",
   "displayName": "Covmap Tools",
   "description": "Inspect Clang coverage mappings for C files.",
-  "version": "0.0.27",
+  "version": "0.0.28",
   "publisher": "local",
   "engines": {
     "vscode": "^1.74.0"

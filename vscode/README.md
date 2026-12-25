@@ -30,6 +30,11 @@ per file and stays on when you switch tabs. Click **Hide coverage mapping**
 or close the file to stop live updates. You can also run **Covmap
 Tools: Toggle Live Coverage Mapping** from the Command Palette.
 
+Hover over a position in a C file to see every coverage record whose range
+includes it, in Clang's dump order. This works with highlights off and includes
+records hidden by filters or other highlights. The first hover for a new buffer
+version may wait for Clang if no live compilation is available.
+
 Click **Covmap Tools: Select Regions** beside the toggle to open the selector
 alongside the editor. Use **All regions**, the type checkboxes, or individual
 records to change highlights immediately. The lower list follows Clang's dump
